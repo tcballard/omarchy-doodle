@@ -96,7 +96,14 @@ with tempfile.TemporaryDirectory() as d, sync_playwright() as p:
         h.press("#modelFilter", "Enter")
         assert h.is_visible("#askBox") and not log.exists()
         h.select_option("#model", "vendor/large")
-        h.check("#autoDraw")
+        # Typed agent prompts also work in a fresh checkout before setup-voice.
+        voice = h.evaluate("$('ask').dataset.voice === 'on'")
+        assert h.is_visible("#autoDraw") == h.is_visible("#record") == voice
+        if voice:
+            h.check("#autoDraw")
+        else:
+            assert h.is_hidden("#hands") and h.is_enabled("#go")
+        print("PASS agent picker", "with speech" if voice else "in text-only mode")
         h.select_option("#engine", "offline")
         assert h.is_hidden("#model") and not h.is_checked("#autoDraw")
         assert h.input_value("#description") == "Draw a heron"
