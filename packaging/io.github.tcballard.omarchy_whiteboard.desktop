@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Omarchy Whiteboard
-Comment=Draw on a shared board over local Wi-Fi
+Comment=Sketch and dictate locally with optional sharing
 Exec=omarchy-whiteboard
 Icon=io.github.tcballard.omarchy_whiteboard
 Terminal=false

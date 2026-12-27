@@ -13,7 +13,7 @@ fn main() {
     if args.peek().is_some_and(|a| a == "--smoke-test") {
         host.arg("--help");
     } else {
-        host.arg("--open").args(args);
+        host.arg("--app").args(args);
     }
     let error = host.exec();
     eprintln!("{APP_ID}: cannot start the Whiteboard host: {error}");

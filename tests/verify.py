@@ -1,4 +1,4 @@
-"""Exercise the v0.0.1 interface over loopback with separate Chromium storage contexts."""
+"""Exercise the v0.0.2 interface over loopback with separate Chromium storage contexts."""
 
 from smoke import *
 import json, re, xml.etree.ElementTree as ET
@@ -199,6 +199,7 @@ def check():
             wait(h, "doc.items.at(-1).tool==='clear'&&items().length===0")
             t.click("#undo")
             wait(h, "items().length===11")
+            wait(t, "doc.index===11 && doc.items.at(-1).tool==='clear'")
             assert synced(t, h, v)["index"] == 11
             print(
                 "PASS eraser, rapid undo and redo, history branching, recoverable clear"

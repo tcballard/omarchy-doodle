@@ -1,3 +1,32 @@
+# Whiteboard v0.0.2 verification
+
+Tested on x86-64 Linux with Chromium 143 at 1024 × 768 touch resolution, Python 3.12 and Playwright. No physical iPad, live provider credentials or Tailscale account were used. The optional Rust shortcut was not compiled. The Python host, WebAssembly recogniser and Chromium UI are the runtime included in the offline kit.
+
+| Test | Result |
+| --- | --- |
+| Launcher | Installed into a temporary home. The Chromium launcher was intercepted, then the actual host was driven in headless Chromium. The session started private, accepted touch ink and saved it on touchscreen exit. |
+| Voice | A synthetic English voice from FFmpeg Flite entered the browser through the test microphone. The AudioWorklet and real TinyASR worker transcribed “Draw the Omarchy logo.” The board stayed empty until confirmation. The result matched the expected wordmark strokes point for point. |
+| Scale | One recorded worker pass took 406 ms. A separate run while recording the screen took 870 ms. Neither includes pause detection or model load. The WebAssembly heap reached about 90 MiB in a separate worker probe. Browser, host and temporary allocations add more. These figures cannot predict A8 latency or RAM. |
+| Accuracy | Short synthetic commands sometimes produced no words or incorrect words. Omarchy context bias improved the demo. The exact regression phrase is a smoke test, not an accuracy study. Transcript review remains the default. |
+| Local commands | All 117 tested size, shape and placement combinations produced bounded points. Unsupported requests and clear cancellation preserved the drawing. |
+| Taildrop | Test CLI supplied an online XPS and an offline peer. Explicit approval produced the same bytes as local PNG export. Offline, stale and changed destinations, missing CLI and temporary file cleanup were exercised. No real machine received a file. |
+| Sharing | TLS over loopback, permission checks, rejection, revocation, reconnect, identical ink, rotation, export, restart and 114-stroke stage playback passed. Mock network enumeration tested the live switch separately. |
+| Agent | Existing adapter tests used replacement CLIs. The paired tablet was denied all eight host actions exercised, including Taildrop and voice. |
+
+Run the portable suite with `./tests/run`. For browser checks use Playwright with Chromium, Pillow, certutil, OpenSSL and FFmpeg with flite. Set BROWSER to the Chromium executable if needed. Run the following sequentially with ports 8770, 8771 and 8887 free.
+
+```sh
+python3 tests/launcher.py
+make test-standalone
+make test-ask
+make test
+python3 tests/agent.py
+```
+
+See [the Orchard handoff](XPS-HANDOFF.md) for real microphone accuracy, latency, RAM, hardware and transfer checks.
+
+---
+
 # v0.0.1 verification • 27 December 2026
 
 ## Simulated results

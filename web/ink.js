@@ -71,7 +71,7 @@ let tipTimer;
 function follow(s){
  if(!s?.agent)return;
  const tip=$('agentTip'), x=s.p.at(-2)/W, y=s.p.at(-1)/H;
- tip.lastElementChild.textContent='Agent';
+ tip.lastElementChild.textContent=s.offline?'Local':'Agent';
  const color=palette[doc.paper][s.color];
  tip.style.color=color;tip.style.setProperty('--tip',color);
  tip.classList.toggle('flip',x>.91);tip.classList.toggle('above',y>.9);
@@ -202,10 +202,11 @@ function svgExport(){
  }
  return svg+'<defs>'+defs+'</defs>'+stack+'</svg>';
 }
-function download(kind){
+function download(kind,callback){
  const name=doc.name.replace(/[^a-z0-9_-]/gi,'_');
  function save(blob){
   if(!blob){toast('Export failed');return}
+  if(callback){callback(blob);return}
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name+'.'+kind;
   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
  }

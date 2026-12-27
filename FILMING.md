@@ -1,6 +1,6 @@
 # Moon shot • film a Whiteboard take
 
-This is a complete copy of v0.0.1 with a local drawing client. The agent executes a prepared pen plan, streaming individual strokes through the same board protocol as the tablet. The cursor labelled Agent follows incoming points. No image is pasted onto the canvas. Nothing posts to X.
+The optional v0.0.2 rehearsal mode uses a local drawing client. The agent executes a prepared pen plan, streaming individual strokes through the same board protocol as the tablet. The cursor labelled Agent follows incoming points. No image is pasted onto the canvas. Nothing posts to X.
 
 ## On the XPS
 

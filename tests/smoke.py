@@ -43,8 +43,8 @@ def launch(p, t, extra_args=()):
     )
 
 
-def wait(page, expression, arg=None):
-    end = time.monotonic() + 5
+def wait(page, expression, arg=None, timeout=5):
+    end = time.monotonic() + timeout
     while time.monotonic() < end:
         if page.evaluate(expression, arg):
             return

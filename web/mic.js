@@ -1,4 +1,4 @@
-// Mono, 16 kHz, signed PCM. The host discards the temporary WAV after recognition.
+// Mono, 16 kHz. Float blocks for TinyASR, converted to signed PCM only for Whisper.
 class SampleCollector extends AudioWorkletProcessor {
  constructor(){super();this.data=new Float32Array(2048);this.n=0}
  process(inputs){

@@ -299,7 +299,7 @@ async def execute(args, folder, limit, payload=b"", env=None):
             raise BackendError(
                 "Transcription failed. Check the local model."
                 if args[0] == "whisper-cli"
-                else f"{Path(args[0]).name} failed. Check the CLI, login and model on the XPS."
+                else f"{Path(args[0]).name} failed. Check the CLI, login and model on this device."
             )
         return out.decode("utf-8", errors="replace")
     except (TimeoutError, asyncio.CancelledError):
@@ -340,7 +340,7 @@ async def selected():
         binary = "pi" if name == "local" else name
         require(
             shutil.which(binary),
-            f"Install {binary} on the XPS or change your default agent.",
+            f"Install {binary} on this device or change your default agent.",
         )
     return name
 
@@ -534,7 +534,8 @@ class Assistant:
     agent = True
     token = None
 
-    def __init__(self, board, model, events):
+    def __init__(self, board, model, events, agents=False):
+        self.agents = agents
         self.board = board
         self.model = model
         self.events = events
@@ -571,6 +572,9 @@ class Assistant:
 
         try:
             if d["op"] == "identify":
+                if not self.agents or d.get("offline"):
+                    report("identity", backend="offline")
+                    return
                 try:
                     report("identity", backend=await selected())
                 except (Invalid, OSError, TimeoutError) as e:
@@ -587,7 +591,9 @@ class Assistant:
                 text = await transcribe(d["audio"], self.model)
                 report("transcript", text=text)
                 return
-            name = await selected()
+            offline = d.get("backend") == "offline"
+            require(offline or self.agents, "Agent drawing is disabled.")
+            name = "offline" if offline else await selected()
             require(
                 name == d.get("backend"),
                 "Default agent changed. Check the new selection before sending.",
@@ -604,13 +610,21 @@ class Assistant:
             require(
                 type(d["text"]) is str
                 and type(d["seconds"]) is int
-                and 3 <= d["seconds"] <= 60
+                and (1 if offline else 3) <= d["seconds"] <= 60
             )
             revision = b.serial
             report("thinking")
-            rows = await compose(
-                name, d["text"], d["thumbnail"] if mode == "add" else None
-            )
+            if offline:
+                from commands import commands
+
+                try:
+                    rows = compile_lines(commands(d["text"]))
+                except ValueError as error:
+                    raise Invalid(str(error)) from error
+            else:
+                rows = await compose(
+                    name, d["text"], d["thumbnail"] if mode == "add" else None
+                )
             require(
                 c in b.peers and b.serial == revision and not b.active,
                 "Board changed during generation. Nothing added.",
@@ -620,6 +634,7 @@ class Assistant:
                 and len(b.ids) + len(rows) < 14999,
                 "Export this board and start a new one.",
             )
+            self.offline = offline
             b.peers[self] = "draw"
             if has_ink and mode == "replace":
                 b.command(self, dict(op="clear", rev=b.serial))

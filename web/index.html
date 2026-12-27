@@ -11,9 +11,10 @@
   <strong>Whiteboard</strong><i></i>
   <button id="name">Untitled</button>
   <span class="space"></span>
-  <button id="ask" title="Ask agent (D)" aria-label="Ask agent" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m9-1h7M13 9l5-5 2 2-5 5-3 1Z"/></svg><span>Ask agent</span></button>
+  <button id="ask" title="Draw by voice or text (D)" aria-label="Draw by voice or text" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10v4m4-8v12m5-15v18m5-15v12m4-8v4"/></svg><span>Voice draw</span></button>
   <button id="link"><span id="lamp"></span><span id="status" role="status">Connecting</span></button>
   <i></i>
+  <button id="drop" data-icon="drop" aria-label="Send to device" hidden><span>Send</span></button>
   <button id="export" data-icon="save" aria-label="Export"><span>Export</span></button>
   <button id="present" data-icon="expand" aria-label="Present"></button>
   <button id="more" data-icon="more" aria-label="More"></button>
@@ -34,8 +35,10 @@
 <div id="notice" role="status" hidden></div>
 <dialog id="askBox">
   <form id="request">
-    <div class="row"><h2>Ask agent</h2><span class="space"></span><button type="button" id="dismiss" aria-label="Close request">×</button></div>
+    <div class="row"><h2>Draw on this device</h2><span class="space"></span><button type="button" id="dismiss" aria-label="Close request">×</button></div>
+    <select id="engine" aria-label="Drawing engine" hidden><option value="offline">On this device</option><option value="agent">Omarchy agent</option></select>
     <textarea id="description" required maxlength="1200" rows="3" aria-label="Drawing request" placeholder="Draw a sailboat crossing a moonlit bay…"></textarea>
+    <div id="ideas" hidden></div>
     <div class="row options">
       <select id="mode" aria-label="Drawing mode" hidden>
         <option value="add">Add to sketch</option>
@@ -43,7 +46,7 @@
       </select>
       <span class="space"></span>
       <label for="speed">Draw in</label>
-      <select id="speed"><option value="5">5s</option><option value="10" selected>10s</option><option value="15">15s</option><option value="30">30s</option></select>
+      <select id="speed"><option value="1">1s</option><option value="3">3s</option><option value="5">5s</option><option value="10" selected>10s</option><option value="15">15s</option><option value="30">30s</option></select>
     </div>
     <p id="privacy"></p>
     <div class="row" id="hands"><input id="autoDraw" type="checkbox"><label for="autoDraw">Draw automatically after dictation</label></div>
@@ -59,7 +62,7 @@
 <dialog id="gate">
   <form id="connect">
     <h2>Omarchy Whiteboard</h2>
-    <p id="help">Connecting to the XPS…</p>
+    <p id="help">Opening board…</p>
     <div id="key" hidden><input type="text" id="code" inputmode="numeric" autocomplete="off" placeholder="0000 0000" aria-label="Pairing code" required maxlength="9" pattern="[0-9]{4} ?[0-9]{4}"><button class="primary">Pair device</button></div>
   </form>
 </dialog>

@@ -74,7 +74,15 @@ print(json.dumps(dict(commands=['amber 6 E 630 730 20 20'])))
         (tmp / f).chmod(0o700)
     os.environ["PATH"] = d + os.pathsep + os.environ["PATH"]
     with server(
-        tmp, stage=True, extras=["--agent", "--whisper-model", str(model)]
+        tmp,
+        stage=True,
+        extras=[
+            "--agent",
+            "--voice-dir",
+            str(tmp / "no-tiny"),
+            "--whisper-model",
+            str(model),
+        ],
     ) as url:
         b = launch(
             p,
@@ -91,9 +99,9 @@ print(json.dumps(dict(commands=['amber 6 E 630 730 20 20'])))
         pair(h, t)
         assert t.locator("#ask").is_hidden()
         t.evaluate(
-            "()=>{window.errors=[];socket.addEventListener('message',e=>{if(JSON.parse(e.data).op==='error')errors.push(e.data)});for(const op of ['ask','dictate','interrupt','identify'])send({op});}"
+            "()=>{window.errors=[];socket.addEventListener('message',e=>{if(JSON.parse(e.data).op==='error')errors.push(e.data)});for(const op of ['ask','dictate','interrupt','identify','targets','send_png','networks','start_share'])send({op});}"
         )
-        wait(t, "errors.length===4")
+        wait(t, "errors.length===8")
         print("PASS remote requests and mic commands rejected")
 
         def ask(text):

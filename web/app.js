@@ -1,5 +1,6 @@
 'use strict';
 const icons={
+ drop:'M21 3 3 10l8 3 3 8zM11 13 21 3',
  undo:'M9 5 3 11l6 6M4 11h11a5 5 0 0 1 0 10h-3',
  redo:'M15 5l6 6-6 6m5-6H9a5 5 0 0 0 0 10h3',
  save:'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
@@ -134,6 +135,11 @@ $('more').onclick=()=>{
   show([el('h2','Clear all ink?'),el('p','Your background stays in place. Undo restores the drawing.'),
         row(closeBtn(),option('Clear ink',()=>send({op:'clear'}),'trash','danger'))]);
  },'trash','danger'));
+ if(role==='host'&&$('more').dataset.app==='yes')a.push(option('Close Whiteboard',()=>{
+  if(job||live.size||local.size||dropState==='sending'){toast('Finish drawing or sending first.');return}
+  show([el('h2','Close Whiteboard?'),el('p','This ends live sharing. The local board reopens next time. Temporary stages are discarded.'),
+        row(closeBtn(),option('Exit',()=>send({op:'close_app'}),'close','primary'))]);
+ },'close'));
  show(a,$('more'));
 };
 document.onkeydown=e=>{
@@ -164,11 +170,18 @@ function status(){
 function deviceMenu(){
  sharing=true;
  const a=[el('h2','Devices')];
- if(!devices?.url)a.push(el('p','Local board. Restart on the XPS with --share and its private Wi-Fi address to pair a device.'));
+ if(!devices?.url)a.push(el('p','Saved on this device. Send a picture without giving anyone access to your board.'),
+    option('Send a picture',openDrop,'drop','selected'),
+    button('Start live sharing…',()=>{send({op:'networks'})},'screen'));
  else{
   a.push(el('p',devices.url));
+  if(devices.fingerprint){
+   const details=el('details','');
+   details.append(el('summary','Connect another screen'),el('p','Use the public host.pem on the second device. Compare its SHA-256 fingerprint before pairing.'),el('code',devices.fingerprint.match(/../g).join(':')));
+   a.push(details);
+  }
   if(devices.code){
-   a.push(el('output',devices.code.slice(0,4)+' '+devices.code.slice(4)),el('p','Enter this one-use code on the tablet within 90 seconds.'));
+   a.push(el('output',devices.code.slice(0,4)+' '+devices.code.slice(4)),el('p','Enter this one-use code on the other device within 90 seconds.'));
   }
   for(const id of devices.pending){
    a.push(el('p','Match request '+id+' on both screens.'),
@@ -201,7 +214,7 @@ function forget(){
  ctx.clearRect(0,0,W,H);base.clearRect(0,0,W,H);
  $('picture').removeAttribute('src');$('picture').hidden=true;$('name').textContent='Untitled';
  document.body.classList.remove('focus');status();
- gateMessage(host?'Reopen the private link printed on the XPS.':'Access ended or code invalid. Get a new code on the XPS.',!host);
+ gateMessage(host?'Reopen the private link printed on the host.':'Access ended or code invalid. Get a new code on the host.',!host);
 }
 function connect(code){
  clearTimeout(retry);
@@ -210,7 +223,7 @@ function connect(code){
  ws.onmessage=e=>receive(JSON.parse(e.data));
  ws.onclose=e=>{
   if(ws!==socket)return;
-  connected=false;status();resetAsk();
+  connected=false;dropState='';status();resetAsk();
   if(e.code===4003||!token){forget();return}
   const interrupted=local.size>0;resetLive();render();
   if(interrupted)toast('Connection lost. Check the last stroke after reconnecting.',6000);
@@ -226,9 +239,27 @@ let boardRev=0;
 function receive(m){
  if(m.rev!==undefined&&m.op!=='saved')boardRev=m.rev;
  switch(m.op){
+ case 'networks':{
+  if(!sharing||!menu.open)break;
+  const entries=Object.entries(m.choices);
+  const a=[el('h2','Share this board live'),el('p',m.error||(entries.length?'Choose a trusted network. Paired devices can see the background and ink history until you stop sharing.':'No private Wi-Fi address found.'))];
+  for(const [ip,name] of entries){
+   const b=button('Share on '+name+' · '+ip,()=>{
+    b.disabled=true;b.textContent='Starting…';send({op:'start_share',ip});
+   },'screen','selected');
+   a.push(b);
+  }
+  show([...a,closeBtn()]);break
+ }
+ case 'taildrop':dropEvent(m);break;
  case 'assistant':assistantEvent(m);break;
- case 'pending':gateMessage('Match '+m.id+' on the XPS and approve access.');break;
+ case 'pending':gateMessage('Match '+m.id+' on the host and approve access.');break;
  case 'ready':
+  $('drop').hidden=m.role!=='host';$('more').dataset.app=m.app?'yes':'no';
+  $('engine').hidden=!m.agents;
+  $('engine').value=m.agents?'agent':'offline';
+  $('ask').dataset.tiny=m.tiny?'on':'off';
+  $('ask').querySelector('span').textContent=m.mic?'Voice draw':'Quick draw';
   $('ask').hidden=!m.assistant;$('ask').dataset.voice=m.mic?'on':'off';
   resetLive();doc=m.doc;role=m.role;connected=true;failed=m.failed;
   if(m.token)sessionStorage.whiteboard=token=m.token;
@@ -267,4 +298,48 @@ $('connect').onsubmit=e=>{
 };
 if(token){gateMessage('Opening board…');connect()}
 else if(host)forget();
-else gateMessage('On the XPS, tap Pair device or the connected count, then New pairing code.',true);
+else gateMessage('On the host, tap Pair device or the connected count, then New pairing code.',true);
+
+// A snapshot is separate from the live board. Always confirm the actual recipient.
+let dropState='',dropVersion=0;
+function openDrop(){
+ if(!connected||role!=='host')return;
+ sharing=false;
+ if(dropState==='sending'){toast('Already sending a picture.');return}
+ dropState='listing';
+ show([el('h2','Send a picture'),el('p','Checking Taildrop devices…'),closeBtn()]);
+ send({op:'targets'});
+}
+$('drop').onclick=openDrop;
+function confirmDrop(ip,name){
+ const version=boardRev;
+ if(live.size||local.size||job){toast('Finish drawing before sending.');return}
+ const img=el('img','');img.className='preview';img.alt='Picture to send';
+ const submit=button('Send PNG',()=>{
+  if(!connected||boardRev!==version||live.size||local.size||job){menu.close();toast('Board changed. Review the picture again.');return}
+  dropState='sending';
+  send({op:'send_png',ip,png:img.src.split(',')[1],rev:version});
+  menu.close();toast('Sending to '+name+'…',60000);
+ },'drop','primary');
+ submit.disabled=true;
+ show([el('h2','Send to '+name+'?'),el('small',ip),img,el('p','PNG · 1600 × 1000 · Includes the background. No undo history or audio.'),row(closeBtn(),submit)]);
+ download('png',blob=>{
+  const reader=new FileReader();
+  reader.onload=()=>{img.src=reader.result;submit.disabled=false};
+  reader.readAsDataURL(blob);
+ });
+}
+function dropEvent(m){
+ const visible=dropState==='listing'&&menu.open&&!sharing;
+ dropState='';
+ if(m.sent){toast('Sent to '+m.sent+' · '+m.filename,5000);return}
+ if(!visible){if(m.error)toast(m.error,6000);return}
+ const list=Object.entries(m.peers||{});
+ const a=[el('h2','Send a picture'),el('p',m.error||(list.length?'Choose your device on Tailscale.':'No online devices found. Check that Taildrop is enabled and both devices use your account.'))];
+ for(const [ip,name] of list){
+  const b=button(name,()=>confirmDrop(ip,name),'screen','peer');b.setAttribute('aria-label','Send to '+name);
+  b.append(el('small',ip));a.push(b);
+ }
+ a.push(el('hr',''),row(closeBtn(),button('Refresh',openDrop,null,'selected')));
+ show(a);
+}
