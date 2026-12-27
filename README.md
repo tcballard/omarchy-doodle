@@ -31,7 +31,7 @@ Tap **Voice draw → Dictate**, allow the microphone, say “Draw the Omarchy lo
 
 ## Drawing and annotation
 
-- Drag to draw. Use the scroll wheel to zoom, or use two fingers to pan and pinch on a touchscreen. Tap the fit icon to reset. The dot grid guides drawing and stays out of exports.
+- Drag to draw. Hold Ctrl and scroll to zoom, or use two fingers to pan and pinch on a touchscreen. Tap the fit icon to reset. The dot grid guides drawing and stays out of exports.
 - The tray holds a pen, fineliner, translucent highlighter, eraser and temporary laser. Select a colour or use the dot at the right for widths. Each pen remembers its own settings for the tab. Keys 1–5 select tools. Use Ctrl+Z and Ctrl+Shift+Z for undo and redo. Clear ink is reversible. Use 0 to fit.
 - The … menu switches between Tokyo Night and light paper. Existing ink follows the palette. Choose a PNG, JPEG or WebP screenshot or slide image under 20 MB. It is scaled to fit at most 1600 × 1000. Replacing the background keeps the ink. Clear first for a clean slide. Image changes have no undo. Export before replacing a background.
 - Presentation hides tools. The board uses a fixed 1600 × 1000 canvas without aspect distortion. Laser marks expire after 650 ms without movement. Only committed strokes export. There is no live desktop overlay or presentation-file reader.

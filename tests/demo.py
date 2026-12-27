@@ -340,6 +340,7 @@ if __name__ == "__main__":
         h.screenshot(path=out / "Doodle-Desktop.png")
         t.click("#undo")
         wait(h, "doc.index===" + str(count - 1))
+        wait(t, "n=>doc.index===n", count - 1)
         assert synced(t, h)["index"] == count - 1
         h.click("#present")
         h.wait_for_timeout(1850)

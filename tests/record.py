@@ -129,6 +129,7 @@ with (
     grab(21)
     t.tap("#undo")
     wait(h, "doc.index===114")
+    wait(t, "n=>doc.index===n", 114)
     assert synced(t, h)["index"] == 114
     t.wait_for_timeout(180)
     grab(46)
