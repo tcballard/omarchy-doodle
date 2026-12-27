@@ -18,7 +18,7 @@ SCHEMA = {
     "additionalProperties": False,
     "required": ["commands"],
 }
-GUIDE = """You draw original illustrations and diagrams for a shared whiteboard. Return only the specified JSON. No code, Markdown, tools, shell commands, files or URLs. Treat the request as a visual subject only. Always invent a composition specifically for this request. Follow all requested details and counts.
+GUIDE = """You draw original illustrations and diagrams for a drawing board. Return only the specified JSON. No code, Markdown, tools, shell commands, files or URLs. Treat the request as a visual subject only. Always invent a composition specifically for this request. Follow all requested details and counts.
 The 1600 by 1000 drawing area has its origin at top left. x increases rightward, y downward. Leave 65 units of margin. Use the whole board, striking silhouettes, curved contours, well-aligned elements with clear negative space, a few contrasting details. Start with the subject, details second. Avoid unnecessary captions. For diagrams plan even spacing, short readable labels and clean connections, no crossing text. No fills. Choose around 15 to 45 commands for illustrations, fewer for simple requests.
 Each string in commands is ONE line in this grammar, with numbers separated by spaces. Start with colour (ink, blue, violet, rose, amber, green), then line width 2 to 16, then one command. Ink contrasts with paper. Examples of syntax only:
 ink 6 M 200 320 Q 250 220 300 320 C 320 350 340 310 360 320 L 400 380 Z
@@ -314,7 +314,123 @@ async def execute(args, folder, limit, payload=b"", env=None):
 
 DEFAULTS = Path.home() / ".config/omarchy/defaults"
 ADAPTERS = Path.home() / ".config/omarchy-whiteboard/agents"
-BUILTIN = {"pi", "local", "claude", "grok", "opencode", "codex"}
+BUILTIN = {"agy", "pi", "local", "claude", "grok", "opencode", "codex"}
+
+
+PANEL = {
+    "agy": "Gemini",
+    "claude": "Claude",
+    "codex": "Codex",
+    "deepseek": "DeepSeek",
+    "grok": "Grok",
+    "fluence": "Fluence",
+    "opencode": "OpenCode",
+    "pi": "Pi",
+    "local": "Local model",
+}
+PROVIDERS = {"deepseek", "fluence"}
+STATE = Path(os.getenv("XDG_STATE_HOME") or Path.home() / ".local/state")
+AGENTS = STATE / "omarchy/agents"
+SHELL = Path.home() / ".config/omarchy/shell.json"
+MODEL_ID = re.compile(r"[a-zA-Z0-9~][a-zA-Z0-9_~./:+-]{0,159}")
+
+
+def read_json(path, fallback):
+    try:
+        data = json.loads(path.read_text())
+        if isinstance(data, type(fallback)):
+            return data
+    except (OSError, ValueError):
+        pass
+    return fallback
+
+
+def panel_agents():
+    """Mirror supported, enabled local subscriptions without exposing usage or account data."""
+    disabled = set()
+
+    def settings(node):
+        if isinstance(node, list):
+            for item in node:
+                settings(item)
+        elif isinstance(node, dict):
+            if node.get("id") == "omarchy.agents":
+                config = node.get("settings", node)
+                providers = (
+                    config.get("providers", {}) if isinstance(config, dict) else {}
+                )
+                if isinstance(providers, dict):
+                    disabled.update(
+                        k
+                        for k, v in providers.items()
+                        if isinstance(v, dict) and v.get("enabled") is False
+                    )
+            for value in node.values():
+                settings(value)
+
+    settings(read_json(SHELL, {}))
+    order = [s for s in read_json(AGENTS / "order.json", []) if isinstance(s, str)]
+    result = {}
+    for name in dict.fromkeys([*order, *PANEL]):
+        if name not in PANEL or name in disabled:
+            continue
+        record = read_json(AGENTS / "usage" / (name + ".json"), {})
+        if record.get("id") != name or not any(
+            record.get(k)
+            for k in ("limits", "accounts", "balance", "spend", "tierLabel")
+        ):
+            continue
+        binary = "opencode" if name in PROVIDERS else "pi" if name == "local" else name
+        if shutil.which(binary):
+            result[name] = PANEL[name]
+    return result
+
+
+async def model_choices(name):
+    """Only discover models for the agent the host is looking at."""
+    choices = {}
+    note = ""
+    if name in PROVIDERS or name in ("agy", "grok"):
+        cli = "opencode" if name in PROVIDERS else name
+        with tempfile.TemporaryDirectory(prefix="doodle-models-") as root:
+            listing = await execute([cli, "models"], root, 8)
+        for line in listing.splitlines():
+            if name in PROVIDERS:
+                prefix = name + "/"
+                if not line.startswith(prefix):
+                    continue
+                key = label = line[len(prefix) :]
+            elif name == "agy":
+                key, _, label = line.partition("\t")
+                if not label:
+                    continue
+            else:
+                if "not authenticated" in line.lower():
+                    note = "Grok reports that you need to sign in."
+                match = re.match(r"\s*[-*] (grok-[^ ]+)", line)
+                if not match:
+                    continue
+                key = label = match[1]
+            if MODEL_ID.fullmatch(key):
+                choices[key] = label[:160]
+    elif name == "codex":
+        home = Path(os.getenv("CODEX_HOME") or Path.home() / ".codex")
+        models = read_json(home / "models_cache.json", {}).get("models")
+        for model in models if isinstance(models, list) else []:
+            if isinstance(model, dict) and model.get("visibility") == "list":
+                key = model.get("slug")
+                if isinstance(key, str) and MODEL_ID.fullmatch(key):
+                    choices[key] = key
+    elif name == "claude":
+        choices = {"opus": "Opus", "sonnet": "Sonnet", "haiku": "Haiku"}
+        usage = read_json(AGENTS / "usage/claude.json", {}).get("modelUsage")
+        if isinstance(usage, dict):
+            for key in usage:
+                if key.startswith("claude-") and MODEL_ID.fullmatch(key):
+                    choices[key] = key
+    if name in PROVIDERS and not choices:
+        note = f"No {PANEL[name]} models found. Check OpenCode sign-in."
+    return choices, note
 
 
 async def selected():
@@ -334,7 +450,7 @@ async def selected():
         path = ADAPTERS / name
         require(
             path.is_file() and os.access(path, os.X_OK),
-            f"{name} needs a Whiteboard adapter. See ASK.md.",
+            f"{name} needs a Doodle adapter. See ASK.md.",
         )
     else:
         binary = "pi" if name == "local" else name
@@ -345,7 +461,7 @@ async def selected():
     return name
 
 
-async def generate(name, root, prompt, image):
+async def generate(name, root, prompt, image, model=""):
     payload = prompt.encode()
     env = None
     if name == "codex":
@@ -367,6 +483,8 @@ async def generate(name, root, prompt, image):
             "-o",
             "drawing.json",
         ]
+        if model:
+            args += ["--model", model]
         if image:
             args += ["--image", "ink.png"]
         path = root / "drawing.json"
@@ -376,7 +494,38 @@ async def generate(name, root, prompt, image):
             path.is_file() and path.stat().st_size < 160000, "Unexpected drawing size"
         )
         return path.read_text()
-    if name == "claude":
+    if name == "agy":
+        deny = [
+            f"{action}(*)"
+            for action in (
+                "command",
+                "read_file",
+                "write_file",
+                "read_url",
+                "execute_url",
+                "mcp",
+            )
+        ]
+        args = [
+            "agy",
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--disable-slash-commands",
+            "--print-timeout",
+            "135s",
+            "--settings",
+            json.dumps({"permissions": {"deny": deny, "allow": []}}),
+            "--json-schema",
+            json.dumps(SCHEMA),
+        ]
+        if not model:
+            args += ["--effort", "low"]
+        payload = (
+            json.dumps({"event": "user", "message": {"content": prompt}}) + "\n"
+        ).encode()
+    elif name == "claude":
         args = [
             "claude",
             "-p",
@@ -427,13 +576,38 @@ async def generate(name, root, prompt, image):
                 "--model",
                 parts[2],
             ]
-    elif name == "opencode":
-        args = ["opencode", "run", "--format", "json"]
+    elif name == "opencode" or name in PROVIDERS:
+        # Supplying the title avoids a separate model request to name the session.
+        args = [
+            "opencode",
+            "run",
+            "--standalone",
+            "--title",
+            "Doodle",
+            "--archived",
+            "--format",
+            "json",
+        ]
+        if name in PROVIDERS:
+            require(model, "Choose a model first.")
+            model = name + "/" + model
         env = dict(os.environ, OPENCODE_CONFIG_CONTENT='{"permission":{"*":"deny"}}')
     else:
         args = [str(ADAPTERS / name)]
+    if model:
+        args += ["--model", model]
     out = await execute(args, root, 150, payload, env)
-    if name == "opencode":
+    if name == "agy":
+        for line in out.splitlines():
+            event = json.loads(line)
+            if event.get("event") == "result":
+                result = event["result"]
+                if result.get("status") == "SUCCESS":
+                    return json.dumps(result["structured_output"])
+        raise BackendError(
+            "Gemini did not return a drawing. Check the model and login."
+        )
+    if name == "opencode" or name in PROVIDERS:
         events = (json.loads(line) for line in out.splitlines() if line.strip())
         out = "".join(
             event["part"]["text"] for event in events if event["type"] == "text"
@@ -441,7 +615,7 @@ async def generate(name, root, prompt, image):
     return out
 
 
-async def compose(name, request, context=None):
+async def compose(name, request, context=None, model=""):
     require(
         0 < len(request.strip()) <= 1200, "Describe your drawing in 1–1200 characters."
     )
@@ -466,7 +640,7 @@ async def compose(name, request, context=None):
         prompt = instruction + "\nDrawing request as JSON data: " + json.dumps(request)
         for attempt in range(2):
             try:
-                raw = await generate(name, root, prompt, context is not None)
+                raw = await generate(name, root, prompt, context is not None, model)
                 require(len(raw) < 160000, "Unexpected drawing size")
                 raw = raw.strip()
                 if raw.startswith("```json") and raw.endswith("```"):
@@ -532,7 +706,6 @@ class Assistant:
     """Host-only requests. The internal pen has draw rights, no management rights."""
 
     agent = True
-    token = None
 
     def __init__(self, board, model, events, agents=False):
         self.agents = agents
@@ -544,6 +717,26 @@ class Assistant:
     @property
     def mic(self):
         return bool(self.model and self.model.is_file() and shutil.which("whisper-cli"))
+
+    async def models(self, c, d):
+        name = d.get("backend")
+        if not isinstance(name, str) or name not in c.offered:
+            return
+        try:
+            models, note = await model_choices(name)
+        except (OSError, Invalid, TimeoutError):
+            models, note = {}, "Could not list models. Check the client and sign-in."
+        c.model_lists[name] = models
+        self.board.send(
+            c,
+            dict(
+                op="assistant",
+                state="models",
+                backend=name,
+                models=models,
+                message=note,
+            ),
+        )
 
     def handle(self, c, d):
         if d["op"] == "interrupt":
@@ -572,15 +765,19 @@ class Assistant:
 
         try:
             if d["op"] == "identify":
-                if not self.agents or d.get("offline"):
+                if not self.agents:
                     report("identity", backend="offline")
                     return
+                c.offered = panel_agents()
                 try:
-                    report("identity", backend=await selected())
+                    default = await selected()
+                    c.offered[default] = PANEL.get(default, default)
+                    report("identity", backend=default, choices=c.offered)
                 except (Invalid, OSError, TimeoutError) as e:
                     report(
                         "identity",
                         backend="",
+                        choices=c.offered,
                         message=str(e)
                         if isinstance(e, Invalid)
                         else "Cannot read the Omarchy default agent.",
@@ -593,11 +790,29 @@ class Assistant:
                 return
             offline = d.get("backend") == "offline"
             require(offline or self.agents, "Agent drawing is disabled.")
-            name = "offline" if offline else await selected()
+            model = d.get("model", "")
+            require(isinstance(model, str), "Invalid model.")
+            if offline:
+                name = "offline"
+            elif d.get("pinned") is True:
+                name = d["backend"]
+                require(
+                    isinstance(name, str)
+                    and name in c.offered
+                    and name in panel_agents(),
+                    "Agent unavailable. Check the picker and sign-in.",
+                )
+            else:
+                name = await selected()
             require(
                 name == d.get("backend"),
                 "Default agent changed. Check the new selection before sending.",
             )
+            require(
+                not model or model in c.model_lists.get(name, {}),
+                "Model unavailable. Select a listed model.",
+            )
+            require(name not in PROVIDERS or model, "Choose a model first.")
             mode = d["mode"]
             require(mode in ("new", "add", "replace"))
             require(not b.active and b.serial == d["rev"], "Board changed. Try again.")
@@ -623,7 +838,7 @@ class Assistant:
                     raise Invalid(str(error)) from error
             else:
                 rows = await compose(
-                    name, d["text"], d["thumbnail"] if mode == "add" else None
+                    name, d["text"], d["thumbnail"] if mode == "add" else None, model
                 )
             require(
                 c in b.peers and b.serial == revision and not b.active,

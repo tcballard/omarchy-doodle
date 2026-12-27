@@ -19,9 +19,9 @@ with (
     t = b.new_page(
         viewport={"width": 1024, "height": 768}, device_scale_factor=1.5, has_touch=True
     )
-    t.goto(LAN)
+    t.goto(url)
     wait(h, "connected")
-    pair(h, t)
+    wait(t, "connected")
     t.wait_for_timeout(500)
     encoder = subprocess.Popen(
         [
@@ -134,5 +134,5 @@ with (
     grab(46)
     encoder.stdin.close()
     assert encoder.wait() == 0
-    print("PASS 114 client strokes, 1 tablet stroke, shared undo", flush=True)
+    print("PASS 114 client strokes, 1 manual stroke, undo", flush=True)
     b.close()

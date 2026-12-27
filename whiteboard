@@ -1,34 +1,28 @@
 #!/usr/bin/env python3
-"""Omarchy Whiteboard 0.0.2. Local by default."""
+"""Doodle 0.1.0. Desktop drawing on this computer."""
 
 import argparse
 import asyncio
 import fcntl
-import ipaddress
-import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import secrets
 import signal
-import ssl
-import subprocess
 import sys
-import time
 import webbrowser
-import transfer
+import tomllib
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "vendor"))
 from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosed
 
-NOW = time.monotonic
 HOST = "127.0.0.1"
-PRIVATE = [
-    ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
-]
+# Chromium derives its Wayland app ID from the URL host and path, ignoring
+# the port. Give the app its own loopback name so it cannot claim other apps.
+APP_HOST = "doodle.localhost"
 W, H = 1600, 1000
 ASSETS = {
     "/": ("index.html", "text/html"),
@@ -45,67 +39,24 @@ CSP = (
 )
 
 
-def tls(ip, folder):
-    folder.mkdir(mode=0o700, exist_ok=True)
-    key, cert = folder / "key.pem", folder / "host.pem"
-    if not key.exists() and not cert.exists():
-        subprocess.run(
-            [
-                "openssl",
-                "req",
-                "-new",
-                "-x509",
-                "-nodes",
-                "-newkey",
-                "ec",
-                "-pkeyopt",
-                "ec_paramgen_curve:P-256",
-                "-days",
-                "90",
-                "-subj",
-                "/CN=Whiteboard",
-                "-addext",
-                f"subjectAltName=IP:{ip}",
-                "-addext",
-                "basicConstraints=critical,CA:FALSE",
-                "-addext",
-                "extendedKeyUsage=serverAuth",
-                "-keyout",
-                key,
-                "-out",
-                cert,
-            ],
-            check=True,
-        )
-    if key.is_symlink() or key.stat().st_mode & 0o077:
-        raise SystemExit("Check private key permissions")
-    subprocess.run(
-        ["openssl", "x509", "-in", cert, "-checkend", "0", "-noout"], check=True
-    )
-    print("Tablet certificate", cert)
-    subprocess.run(
-        ["openssl", "x509", "-in", cert, "-noout", "-fingerprint", "-sha256"],
-        check=True,
-    )
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.minimum_version = ssl.TLSVersion.TLSv1_3
-    context.load_cert_chain(cert, key)
-    return context
-
-
-def networks():
-    """Only offer active, assigned private IPv4 addresses for explicit LAN sharing."""
-    rows = json.loads(
-        subprocess.check_output(
-            ["ip", "-j", "-4", "address", "show", "up", "scope", "global"], timeout=3
-        )
-    )
-    return {
-        a["local"]: r["ifname"]
-        for r in rows
-        for a in r.get("addr_info", [])
-        if any(ipaddress.ip_address(a["local"]) in net for net in PRIVATE)
-    }
+def device_theme():
+    """Read validated colours from the local Omarchy palette."""
+    home = Path.home()
+    for root in (home / ".local/state", home / ".config"):
+        path = root / "omarchy/current/theme/colors.toml"
+        try:
+            with path.open("rb") as stream:
+                theme = tomllib.load(stream)
+            keys = ("background", "foreground", "accent", "green", "red")
+            colors = [theme.get(k, theme["foreground"]) for k in keys]
+            if all(
+                isinstance(c, str) and re.fullmatch(r"#[a-fA-F0-9]{6}", c)
+                for c in colors
+            ):
+                return "".join(c[1:] for c in colors)
+        except (OSError, ValueError, KeyError):
+            continue
+    return ""
 
 
 def encode(data):
@@ -160,16 +111,7 @@ class Board:
         self.assistant = None
         self.peers = {}
         self.active = {}
-        self.grants = {}
-        self.pending = {}
-        self.code = ""
-        self.until = 0
-        self.tries = 0
-        self.lan = None
         self.exit_app = None
-        self.opening = None
-        self.remote = None
-        self.fingerprint = ""
         self.serial = 0
         self.dirty = asyncio.Event()
         self.saving = None
@@ -196,28 +138,8 @@ class Board:
 
     def emit(self, data, hosts=False):
         for c, role in self.peers.items():
-            if role == "host" or (not hosts and role in ("draw", "view")):
+            if role == "host" or (not hosts and role == "draw"):
                 self.send(c, data)
-
-    def status(self):
-        devices = [
-            dict(
-                id=g["id"], role=g["role"], online=any(c.token == t for c in self.peers)
-            )
-            for t, g in self.grants.items()
-        ]
-        self.emit(
-            dict(
-                op="devices",
-                url=self.lan or "",
-                fingerprint=self.fingerprint if self.lan else "",
-                devices=devices,
-                code=self.code,
-                seconds=max(0, int(self.until - NOW())),
-                pending=list(self.pending),
-            ),
-            True,
-        )
 
     def changed(self, event):
         self.serial += 1
@@ -258,14 +180,12 @@ class Board:
                 mic=bool(role == "host" and (self.voice or self.assistant.mic)),
                 tiny=bool(role == "host" and self.voice),
                 agents=bool(role == "host" and self.assistant.agents),
-                token=c.token if role != "host" else "",
                 doc=self.doc,
                 rev=self.serial,
                 active=list(self.active.values()),
                 failed=self.failed,
             ),
         )
-        self.status()
 
     def cancel(self, c):
         s = self.active.pop(c, None)
@@ -276,92 +196,6 @@ class Board:
         self.cancel(c)
         self.peers[c] = "denied"
         asyncio.create_task(c.close(4003, "Access ended"))
-
-    async def start_share(self, ip):
-        ctx = await asyncio.to_thread(tls, ip, self.folder / ip)
-        pem = (self.folder / ip / "host.pem").read_text()
-        self.fingerprint = (
-            hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest().upper()
-        )
-        self.remote = await self.listen(ip, 8771, ctx)
-        self.lan = f"https://{ip}:8771"
-        self.status()
-
-    async def live_request(self, c, d):
-        try:
-            choices = await asyncio.to_thread(networks)
-            if d["op"] == "networks":
-                self.send(c, dict(op="networks", choices=choices))
-            elif (
-                d.get("ip") in choices and self.peers.get(c) == "host" and not self.lan
-            ):
-                await self.start_share(d["ip"])
-            else:
-                raise ValueError
-        except (
-            SystemExit,
-            OSError,
-            subprocess.SubprocessError,
-            ValueError,
-            KeyError,
-            TypeError,
-        ):
-            self.send(
-                c,
-                dict(
-                    op="networks",
-                    choices={},
-                    error="Could not share. Check the Wi-Fi address, OpenSSL and port 8771.",
-                ),
-            )
-
-    def manage(self, d):
-        action = d["op"]
-        if action == "invite":
-            check(self.lan)
-            self.code = f"{secrets.randbelow(10**8):08d}"
-            self.until = NOW() + 90
-            self.tries = 0
-        elif action in ("approve", "reject"):
-            key = d["id"]
-            c, until = self.pending.pop(key)
-            if action == "reject" or until < NOW():
-                self.deny(c)
-            else:
-                role = d["role"]
-                check(role in ("draw", "view") and len(self.grants) < 8)
-                c.token = secrets.token_urlsafe(32)
-                self.grants[c.token] = dict(role=role, id=key, expires=NOW() + 8 * 3600)
-                self.welcome(c, role)
-        elif action in ("revoke", "stop"):
-            if action == "stop":
-                check(self.lan)
-                self.code = ""
-                self.lan = None
-                self.remote.close(code=4003, reason="Sharing stopped")
-                self.pending.clear()
-            for t, g in list(self.grants.items()):
-                if action == "stop" or g["id"] == d["id"]:
-                    del self.grants[t]
-                    for c in list(self.peers):
-                        if c.token == t:
-                            self.deny(c)
-        self.status()
-
-    async def expire(self):
-        while True:
-            await asyncio.sleep(1)
-            if self.code and NOW() >= self.until:
-                self.code = ""
-                self.status()
-            for k, (c, until) in list(self.pending.items()):
-                if NOW() >= until:
-                    del self.pending[k]
-                    self.deny(c)
-                    self.status()
-            for g in list(self.grants.values()):
-                if NOW() >= g["expires"]:
-                    self.manage(dict(op="revoke", id=g["id"]))
 
     def commit(self, s):
         doc = self.doc
@@ -381,11 +215,7 @@ class Board:
         if role == "new":
             check(op == "join")
             token = d.get("token", "")
-            if (
-                c.local
-                and self.agent_key
-                and secrets.compare_digest(token, self.agent_key)
-            ):
+            if self.agent_key and secrets.compare_digest(token, self.agent_key):
                 check(
                     not any(
                         getattr(peer, "agent", False)
@@ -395,39 +225,14 @@ class Board:
                 )
                 c.agent = True
                 self.welcome(c, "draw")
-            elif c.local:
+            else:
                 check(secrets.compare_digest(token, self.master))
                 self.welcome(c, "host")
-            elif (
-                self.lan
-                and token
-                and token in self.grants
-                and self.grants[token]["expires"] > NOW()
-            ):
-                c.token = token
-                for old in list(self.peers):
-                    if old != c and old.token == token:
-                        self.deny(old)
-                self.welcome(c, self.grants[token]["role"])
-            elif not token and self.lan:
-                check(self.code and NOW() < self.until and self.tries < 6)
-                self.tries += 1
-                check(secrets.compare_digest(d["code"], self.code))
-                self.code = ""
-                key = secrets.token_hex(3).upper()
-                self.pending[key] = (c, NOW() + 90)
-                self.peers[c] = "pending"
-                self.send(c, dict(op="pending", id=key))
-                self.status()
-            else:
-                self.deny(c)
             return
-        if role not in ("host", "draw"):
-            self.send(c, dict(op="error", message="View only"))
-            return
+        check(role in ("host", "draw"))
         if op == "close_app":
-            check(host and c.local and self.exit_app)
-            if self.failed or self.active or (c.transfer and not c.transfer.done()):
+            check(host and self.exit_app)
+            if self.failed or self.active:
                 self.send(
                     c,
                     dict(
@@ -438,26 +243,14 @@ class Board:
             else:
                 self.exit_app()
             return
-        if op in ("networks", "start_share"):
-            check(
-                host
-                and c.local
-                and not self.lan
-                and (not self.opening or self.opening.done())
-            )
-            self.opening = asyncio.create_task(self.live_request(c, d))
-            return
-        if op in ("targets", "send_png"):
-            check(host and c.local)
-            if c.transfer and not c.transfer.done():
-                self.send(
-                    c, dict(op="taildrop", error="A transfer is already in progress.")
-                )
-                return
-            c.transfer = asyncio.create_task(transfer.handle(self, c, d))
+        if op == "models":
+            check(host and self.assistant and self.assistant.agents)
+            if c.discovery:
+                c.discovery.cancel()
+            c.discovery = asyncio.create_task(self.assistant.models(c, d))
             return
         if op in ("ask", "dictate", "interrupt", "identify"):
-            check(host and self.assistant and c.local)
+            check(host and self.assistant)
             self.assistant.handle(c, d)
             return
         if c.agent:
@@ -465,10 +258,7 @@ class Board:
             if op == "clear":
                 check(not self.active and d.get("rev") == self.serial)
         doc = self.doc
-        if op in ("invite", "approve", "reject", "revoke", "stop"):
-            check(host)
-            self.manage(d)
-        elif op in ("paper", "image", "name"):
+        if op in ("paper", "image", "name"):
             value = d["value"]
             check(type(value) is str)
             if op == "paper":
@@ -545,12 +335,11 @@ class Board:
         else:
             raise ValueError
 
-    async def session(self, c, local):
-        c.local = local
-        c.transfer = None
-        c.targets = {}
+    async def session(self, c):
+        c.discovery = None
+        c.offered = {}
+        c.model_lists = {}
         c.agent = False
-        c.token = ""
         c.out = asyncio.Queue(512)
         c.buffered = 0
         self.peers[c] = "new"
@@ -574,29 +363,36 @@ class Board:
         except (ConnectionClosed, TimeoutError):
             pass
         finally:
-            if c.transfer:
-                c.transfer.cancel()
-                await asyncio.gather(c.transfer, return_exceptions=True)
+            if c.discovery:
+                c.discovery.cancel()
+                await asyncio.gather(c.discovery, return_exceptions=True)
             if self.assistant and self.assistant.owner == c:
                 self.assistant.job.cancel()
                 await asyncio.gather(self.assistant.job, return_exceptions=True)
             self.peers.pop(c, None)
             self.cancel(c)
-            self.pending = {k: v for k, v in self.pending.items() if v[0] != c}
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
-            self.status()
 
-    async def listen(self, ip, port, ctx=None):
-        addr = f"{ip}:{port}"
-        origin = ("https" if ctx else "http") + "://" + addr
+    async def listen(self, port):
+        addresses = {f"{HOST}:{port}"}
+        if self.exit_app:
+            addresses.add(f"{APP_HOST}:{port}")
 
         def route(c, r):
-            if r.headers.get_all("Host") != [addr]:
+            hosts = r.headers.get_all("Host")
+            if len(hosts) != 1 or hosts[0] not in addresses:
                 return c.respond(403, "Forbidden")
+            origin = "http://" + hosts[0]
             if r.path == "/sync" and r.headers.get_all("Origin") == [origin]:
                 return None
-            if ctx is None and self.voice and r.path in VOICE:
+            if r.path == "/device-theme":
+                if r.headers.get("Sec-Fetch-Site") != "same-origin":
+                    return c.respond(403, "Forbidden")
+                res = c.respond(200, device_theme())
+                res.headers["Cache-Control"] = "no-store"
+                return res
+            if self.voice and r.path in VOICE:
                 if r.headers.get("Sec-Fetch-Site") != "same-origin":
                     return c.respond(403, "Forbidden")
                 res = c.respond(200, "")
@@ -630,12 +426,11 @@ class Board:
             return res
 
         return await serve(
-            lambda c: self.session(c, ctx is None),
-            ip,
+            self.session,
+            HOST,
             port,
-            ssl=ctx,
             process_request=route,
-            max_size=16384 if ctx else 9_000_000,
+            max_size=9_000_000,
             compression=None,
             server_header=None,
             ping_interval=5,
@@ -663,6 +458,9 @@ async def main():
         help="Open a standalone Chromium window and exit when it closes",
     )
     p.add_argument(
+        "--windowed", action="store_true", help="Open --app in a normal desktop window"
+    )
+    p.add_argument(
         "--voice-dir",
         type=Path,
         default=os.getenv("WHITEBOARD_VOICE_DIR", str(ROOT / "voice")),
@@ -674,9 +472,15 @@ async def main():
         help="Separate blank rehearsal board and local drawing client access",
     )
     p.add_argument(
+        "--stage-from",
+        type=Path,
+        metavar="BOARD_JSON",
+        help="Start a temporary stage from a copy of a saved board",
+    )
+    p.add_argument(
         "--agent",
         action="store_true",
-        help="Opt in to host-only drawing requests using the Omarchy default agent",
+        help="Opt in to host-only drawing requests using the Omarchy agent picker",
     )
     p.add_argument(
         "--whisper-model",
@@ -684,10 +488,11 @@ async def main():
         default=os.getenv("WHITEBOARD_WHISPER_MODEL"),
         help="Optional whisper.cpp fallback when TinyASR is absent",
     )
-    group = p.add_mutually_exclusive_group()
-    group.add_argument("--share", metavar="PRIVATE_IPV4")
-    group.add_argument("--simulate", action="store_true", help="TLS over loopback only")
     a = p.parse_args()
+    if a.windowed and not a.app:
+        p.error("--windowed requires --app")
+    if a.stage_from and not a.stage:
+        p.error("--stage-from requires --stage")
     if not 1 <= a.port <= 65535:
         p.error("Invalid host port")
     os.umask(0o077)
@@ -697,12 +502,15 @@ async def main():
     import tempfile
 
     stage = tempfile.TemporaryDirectory(dir=a.data) if a.stage else None
-    b = Board((Path(stage.name) if stage else a.data) / "board.json")
+    path = (Path(stage.name) if stage else a.data) / "board.json"
+    if a.stage_from:
+        path.write_bytes(a.stage_from.read_bytes())
+    b = Board(path)
     keyfile = a.data / "stage-session.json"
     if stage:
         b.agent_key = secrets.token_urlsafe(32)
-        b.doc["name"] = "Flight plan"
-    b.folder = a.data
+        if not a.stage_from:
+            b.doc["name"] = "Untitled" if a.agent else "Flight plan"
     b.voice = (
         a.voice_dir
         if all((a.voice_dir / f).is_file() for f in VOICE.values())
@@ -718,29 +526,17 @@ async def main():
         "TinyASR installed." if b.voice else "Run ./setup-voice for local speech.",
     )
     if a.agent:
-        if stage:
-            b.doc["name"] = "Untitled"
         print(
             "Agent enabled. Whisper fallback",
             "ready" if b.assistant.mic else "off",
         )
-    ip = "127.0.0.2" if a.simulate else a.share
-    if (
-        ip
-        and not a.simulate
-        and not any(ipaddress.ip_address(ip) in net for net in PRIVATE)
-    ):
-        p.error("Choose a specific private IPv4 address")
     stop = asyncio.Event()
     if a.app:
         b.exit_app = stop.set
     for sig in (signal.SIGINT, signal.SIGTERM):
         asyncio.get_running_loop().add_signal_handler(sig, stop.set)
-    async with await b.listen(HOST, a.port):
-        if ip:
-            await b.start_share(ip)
-            print("Tablet", b.lan)
-        url = f"http://{HOST}:{a.port}/#" + b.master
+    async with await b.listen(a.port):
+        url = f"http://{APP_HOST if a.app else HOST}:{a.port}/#" + b.master
         if stage:
             save(keyfile, encode(dict(port=a.port, key=b.agent_key)))
             print(
@@ -758,7 +554,7 @@ async def main():
                 "--disable-background-networking",
                 "--no-proxy-server",
                 "--disable-background-mode",
-                "--start-fullscreen",
+                *([] if a.windowed else ["--start-fullscreen"]),
                 "--app=" + url,
             )
             waiter = asyncio.create_task(browser.wait())
@@ -766,24 +562,16 @@ async def main():
         elif a.open:
             webbrowser.open(url)
         saver = asyncio.create_task(b.persist())
-        timer = asyncio.create_task(b.expire())
         await stop.wait()
         if browser and browser.returncode is None:
             browser.terminate()
             await browser.wait()
         if stage:
             keyfile.unlink(missing_ok=True)
-        if b.opening:
-            await asyncio.gather(b.opening, return_exceptions=True)
-        if b.lan:
-            b.manage(dict(op="stop"))
-        if b.remote:
-            await b.remote.wait_closed()
-        timer.cancel()
         if b.dirty.is_set():
             await asyncio.sleep(0.15)
         saver.cancel()
-        await asyncio.gather(timer, saver, return_exceptions=True)
+        await asyncio.gather(saver, return_exceptions=True)
     if b.saving:
         await asyncio.gather(b.saving, return_exceptions=True)
     if stage:

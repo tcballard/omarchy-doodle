@@ -1,9 +1,9 @@
-# Whiteboard v0.0.2
+# Doodle v0.1.0
 
-The device that launches Whiteboard owns the document. The tablet launcher starts the same Python host and Chromium UI as the desktop. The host initially binds only to 127.0.0.1. It checks Host and Origin, requires the host capability in the URL fragment, serialises edits and saves committed changes atomically. The dedicated Chromium profile lives under the data directory. No agent credential, Tailscale token or speech file is written to the board.
+Doodle runs a Python host and a dedicated Chromium window on one desktop. The host binds only to 127.0.0.1. It checks Host and Origin, requires the host capability in the URL fragment, serialises edits and saves committed changes atomically. The dedicated Chromium profile lives under the data directory. No agent credential or speech file is written to the board.
 
 The AudioWorklet captures 16 kHz mono input. A local worker loads TinyASR API 10 with the English model, VAD, beam width four and Omarchy as a context hint. Only that worker allows WebAssembly compilation. Speech files are served to same-origin loopback requests. Recognition and rendering are independent. A failed transcription leaves the existing board intact. The default interpreter converts a constrained English request to geometry and passes through the same bounds checks as the optional agent. Both use the existing timed pen and history. The agent is opt-in and runs on the host only.
 
-One-off transfer uses the local Tailscale CLI to list eligible online devices. The host validates a previously offered address and name again before writing a private temporary PNG and invoking the CLI with an argument vector. No caller-supplied file paths or shell commands are accepted. Temporary files are removed after completion, failure or cancellation. The Send button never starts a live listener.
+The host accepts a private board capability or, on a temporary stage, a separate local pen capability. The pen can submit strokes but cannot invoke agents, load images or close the app. Each browser reconnect receives a fresh document snapshot. Unfinished strokes are discarded on disconnect. Agent drawing and manual edits share one history.
 
-Live editing starts only after explicit selection of a private interface or a --share launch. TLS pairing uses a pinned leaf, one-time code, host approval and revocable session grants. A paired peer cannot request speech, agent execution, Taildrop or further sharing. The full document includes history. The separate --stage pen has no management capabilities.
+Exports are local PNG or SVG downloads. Optional agent CLIs may send the request and an ink preview to a provider. See [agent privacy](ASK.md#agent-selection-and-privacy).

@@ -1,3 +1,3 @@
 # Setup
 
-Start with [standalone setup](../README.md#start-on-the-ipad). See [voice commands](../ASK.md), [hardware checks](../XPS-HANDOFF.md) and [development](DEVELOPMENT.md).
+Start with [desktop setup](../README.md#start-on-an-omarchy-desktop). See [voice and agent drawing](../ASK.md) and [recording](../FILMING.md).

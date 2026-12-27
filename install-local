@@ -3,12 +3,16 @@
 set -eu
 cd "$(dirname "$0")"
 command -v chromium >/dev/null || { echo 'Install Chromium first.' >&2; exit 1; }
-python3 - <<'PY'
-import os,sys
+python3 - "$@" <<'PY'
+import argparse, os, runpy, sys
 from pathlib import Path
 from shlex import quote
 if sys.version_info<(3,11):
     raise SystemExit('Python 3.11 or newer required.')
+parser=argparse.ArgumentParser(description="Install Doodle for the current user.")
+parser.add_argument("--desktop",action="store_true",help=argparse.SUPPRESS)
+parser.add_argument("--agent",action="store_true",help="Include the optional host agent picker")
+args=parser.parse_args()
 root=Path.cwd().resolve()
 home=Path.home()
 data=Path(os.environ.get('XDG_DATA_HOME') or home/'.local/share')
@@ -21,10 +25,17 @@ for target in (launcher, icon, entry):
     if target.is_symlink(): raise SystemExit('Refusing to overwrite symlink '+str(target))
 if launcher.exists() and '# Whiteboard launcher' not in launcher.read_text():
     raise SystemExit('Existing launcher at '+str(launcher))
-launcher.write_text('#!/bin/sh\n# Whiteboard launcher\nexec '+quote(str(root/'tablet'))+' "$@"\n')
+command=quote(str(root/'whiteboard'))+' --app --windowed --port 8772'
+if args.agent:
+    command+=' --agent'
+launcher.write_text('#!/bin/sh\n# Whiteboard launcher\nexec '+command+' "$@"\n')
 launcher.chmod(0o755)
-icon.write_bytes((root/'packaging'/icon.name).read_bytes())
+svg=(root/'packaging'/icon.name).read_text()
+palette=runpy.run_path(str(root/'whiteboard'))['device_theme']()
+if palette:
+    svg=svg.replace('#8763d1','#'+palette[12:18])
+icon.write_text(svg)
 cmd=str(launcher).replace('%','%%').replace('\\','\\\\\\\\').replace('"','\\\\"').replace('$','\\\\$').replace(chr(96),'\\\\'+chr(96))
 entry.write_text((root/'packaging'/entry.name).read_text().replace('Exec=omarchy-whiteboard','Exec="'+cmd+'"'))
-print('Installed Omarchy Whiteboard for this user. Keep the checkout at',root)
+print('Installed Doodle for this user. Keep the checkout at',root)
 PY

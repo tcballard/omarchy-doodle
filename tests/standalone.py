@@ -1,8 +1,7 @@
-"""Exercise real TinyASR in Chromium with a synthetic microphone and a local Taildrop double."""
+"""Exercise real TinyASR in Chromium with a synthetic microphone."""
 
 from smoke import *
 import json
-import socket
 import sys
 
 sys.path.insert(0, str(ROOT))
@@ -33,24 +32,7 @@ with tempfile.TemporaryDirectory() as d, sync_playwright() as p:
         ],
         check=True,
     )
-    dest = tmp / "received.png"
-    fake = tmp / "tailscale"
-    fake.write_text(f"""#!/usr/bin/env python3
-from pathlib import Path
-import sys,shutil
-assert sys.argv[1:3]==['file','cp']
-if sys.argv[3]=='--targets':
- print("100.71.1.6\\txps-13")
- print("100.71.1.8\\told-laptop\\toffline")
-else:
- assert sys.argv[4]=='100.71.1.6:'
- shutil.copyfile(sys.argv[3],{str(dest)!r})
-""")
-    fake.chmod(0o700)
-    os.environ["PATH"] = d + os.pathsep + os.environ["PATH"]
-    with server(tmp, simulate=False, extras=["--port", "8887"]) as url:
-        with socket.socket() as sock:
-            assert sock.connect_ex(("127.0.0.2", 8771)) != 0
+    with server(tmp, extras=["--port", "8887"]) as url:
         b = p.chromium.launch(
             executable_path=os.getenv("BROWSER"),
             args=[
@@ -71,7 +53,7 @@ else:
                 else None
             ),
         )
-        wait(h, "connected&&tiny()&&role==='host'&&!devices.url")
+        wait(h, "connected&&tiny()&&role==='host'")
         h.tap("#ask")
         wait(h, "backend==='offline'")
         h.tap("#record")
@@ -107,19 +89,11 @@ else:
         draw("Add a green arrow at the bottom")
         h.wait_for_timeout(350)
         h.screenshot(path=results / "Whiteboard-Standalone.png")
-        h.tap("#drop")
-        h.locator("#panel .peer").filter(has_text="xps-13").tap()
-        assert not dest.exists()
-        wait(h, '!document.querySelector("#panel .primary").disabled')
-        h.screenshot(path=results / "Whiteboard-Taildrop.png")
-        h.get_by_text("Send PNG", exact=True).tap()
-        wait(h, "$('notice').textContent.includes('Sent to xps-13')")
-        assert dest.read_bytes().startswith(b"\x89PNG")
         h.tap("#export")
         with h.expect_download() as down:
             h.get_by_text("PNG image", exact=True).tap()
-        assert Path(down.value.path()).read_bytes() == dest.read_bytes()
-        print("PASS explicit Taildrop confirmation and exact PNG via fake CLI")
+        assert Path(down.value.path()).read_bytes().startswith(b"\x89PNG")
+        print("PASS offline PNG export")
         for width, height in [(768, 1024), (1024, 768), (820, 600)]:
             h.set_viewport_size(dict(width=width, height=height))
             assert h.evaluate(

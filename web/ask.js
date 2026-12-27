@@ -33,39 +33,116 @@ function worker(){
  return speech;
 }
 let recorder=null,transcribing=false,job=false,serial=0;
+const engine=$('engine'),model=$('model'),filter=$('modelFilter');
+const picked=new Map();
+let identity={},available={},loaded=false;
+const paid=()=>['deepseek','fluence'].includes(backend);
+const agentName=()=>identity.choices?.[backend]||backend;
+function canDraw(){
+ return !!backend && (offline()||loaded) && !recorder && !transcribing && !job &&
+  (!(paid()||filter.value.trim()||picked.get(backend))||!!model.value);
+}
+function updateButtons(){
+ model.disabled=!loaded||!!recorder||transcribing;
+ filter.disabled=model.disabled;
+ $('go').disabled=!canDraw();
+}
+function showModels(){
+ const query=filter.value.trim().toLowerCase();
+ const rows=Object.entries(available).filter(([id,label])=>(id+' '+label).toLowerCase().includes(query));
+ const missing=picked.get(backend)&&!Object.hasOwn(available,picked.get(backend));
+ const prompt=!loaded?'Loading models…':query&&!rows.length?'No matches':paid()||query||missing?'Choose a model':'Agent default';
+ model.replaceChildren(new Option(prompt,''),...rows.map(([id,label])=>new Option(label,id)));
+ if(missing&&!paid()&&loaded&&!query){
+  model.options[0].disabled=true;
+  model.add(new Option('Agent default',''),1);
+ }
+ const previous=picked.get(backend);
+ if(previous&&rows.some(([id])=>id===previous))model.value=previous;
+ model.title=model.selectedOptions[0].text;
+ updateButtons();
+}
+filter.onkeydown=e=>{if(e.key==='Enter')e.preventDefault()};
+filter.oninput=()=>{ $('autoDraw').checked=false;showModels() };
+model.onchange=()=>{
+ picked.set(backend,model.value);
+ $('autoDraw').checked=false;
+ model.title=model.selectedOptions[0].text;
+ updateButtons();
+};
+function chooseAgent(){
+ backend=engine.value==='agent'?identity.backend:engine.value;
+ loaded=false;available={};filter.value='';filter.hidden=true;
+ $('modelNote').textContent='';
+ $('modelLabel').hidden=offline()||!backend;
+ $('ideas').hidden=!offline();
+ $('speed').querySelector('[value="1"]').disabled=!offline();
+ if($('speed').dataset.mode!==(offline()?'offline':'agent')){
+  $('speed').value=offline()?'1':'10';
+  $('speed').dataset.mode=offline()?'offline':'agent';
+ }
+ field.placeholder=offline()?'Draw a blue circle on the left and a green star on the right…':'Draw a sailboat crossing a moonlit bay…';
+ askBox.querySelector('h2').textContent=offline()?'Draw on this device':'Draw with an agent';
+ mic.disabled=!backend;
+ if(!backend)$('micStatus').textContent=identity.message||'Choose an agent.';
+ if(backend&&!offline()){
+  if(identity.choices)send({op:'models',backend});
+  else loaded=true; // A stage started before the picker only supports its default.
+ }
+ showModels();
+ privacy();
+}
+function agentsReady(m){
+ const selected=engine.value;
+ identity=m;
+ engine.replaceChildren(new Option('On this device','offline'));
+ if(!$('picker').hidden){
+  engine.add(new Option(m.backend?agentNameForDefault(m)+' · Default':'Omarchy default','agent'));
+  for(const [id,label] of Object.entries(m.choices||{})){
+   if(id!==m.backend)engine.add(new Option(label,id));
+  }
+  engine.value=selected;
+  if(!engine.value){
+   engine.value='agent';
+   $('micStatus').textContent='Agent unavailable. Review the new selection before drawing.';
+  }
+ }
+ engine.disabled=false;
+ chooseAgent();
+}
+function agentNameForDefault(m){return m.choices?.[m.backend]||m.backend}
 function privacy(){
  if(offline()){
   $('privacy').textContent='Shapes, arrows, a rocket or the Omarchy wordmark. Voice and text stay on this device.';
   return
  }
  const sharing=!$('mode').hidden&&$('mode').value==='add';
- $('privacy').textContent=sharing?
-  'Your agent receives your words and a preview of the ink. The background is excluded.':
-  'Only your request goes to the agent. The board and audio stay local.';
+ $('privacy').textContent=backend?agentName()+(paid()?' via OpenCode (prepaid)':'')+
+  ' receives your words'+(sharing?' and an ink preview.':'.')+' Audio stays local.':'';
 }
 function openAsk(message=''){
  if(!connected||role!=='host'||job||$('ask').hidden)return;
- backend='';
- mic.disabled=$('go').disabled=true;
- askBox.querySelector('h2').textContent=offline()?'Draw on this device':'Checking agent…';
- $('ideas').hidden=!offline();
- $('speed').querySelector('[value="1"]').disabled=!offline();
+ backend='';loaded=false;available={};
+ filter.hidden=true;filter.value='';$('modelNote').textContent=$('privacy').textContent='';
+ showModels();
+ engine.disabled=mic.disabled=$('go').disabled=model.disabled=true;
+ askBox.querySelector('h2').textContent=offline()?'Draw on this device':'Draw with an agent';
  if(!message)$('mode').value='add';
- if(!message&&$('speed').dataset.mode!==$('engine').value){$('speed').value=offline()?'1':'10';$('speed').dataset.mode=$('engine').value}
- $('engine').disabled=false;
- field.placeholder=offline()?'Draw a blue circle on the left and a green star on the right…':'Draw a sailboat crossing a moonlit bay…';
- send({op:'identify',offline:offline()});
+ send({op:'identify'});
  const enabled=$('ask').dataset.voice==='on';
  $('hands').hidden=!enabled;
  mic.hidden=!enabled;
  $('micStatus').textContent=message||(!enabled?'Run ./setup-voice once to enable offline dictation.':'');
  $('autoDraw').checked=false;
  $('mode').hidden=!items().length;
- privacy();
  if(!askBox.open)askBox.showModal();
  if(!enabled||matchMedia('(pointer:fine)').matches)field.focus();else mic.focus();
 }
-$('engine').onchange=()=>{if(!recorder&&!transcribing){$('autoDraw').checked=false;openAsk()}};
+engine.onchange=()=>{
+ if(recorder||transcribing)return;
+ $('autoDraw').checked=false;$('micStatus').textContent='';
+ chooseAgent();
+};
 $('mode').onchange=privacy;
 $('ask').onclick=()=>openAsk();
 function releaseMic(){
@@ -77,7 +154,7 @@ function releaseMic(){
   r.node?.disconnect();r.context?.close().catch(()=>{});
  }
  $('engine').disabled=false;mic.classList.remove('recording');mic.querySelector('span').textContent='Dictate';
- mic.disabled=$('go').disabled=false;
+ mic.disabled=false;updateButtons();
 }
 function resetAsk(){
  releaseWorker();releaseMic();job=transcribing=false;askBox.close();busy.hidden=true;
@@ -101,9 +178,9 @@ function progress(text,drawing=false){
 $('stop').onclick=()=>send({op:'interrupt'});
 $('request').onsubmit=e=>{
  e.preventDefault();
- if(!backend||job||transcribing||recorder||!field.value.trim()||!connected)return;
+ if(!canDraw()||!field.value.trim()||!connected)return;
  const mode=$('mode').hidden?'new':$('mode').value;
- const req={op:'ask',backend,text:field.value.trim(),seconds:Number($('speed').value),mode,rev:boardRev};
+ const req={op:'ask',backend,pinned:engine.value!=='agent',model:offline()?'':model.value,text:field.value.trim(),seconds:Number($('speed').value),mode,rev:boardRev};
  if(backend==='offline'){
   const command=req.text.toLowerCase().replace(/^(undo|redo) the last stroke/,'$1').replace(/[.!?]+$/,'').trim();
   if(['undo','redo'].includes(command)){send({op:command});askBox.close();field.value='';return}
@@ -125,25 +202,30 @@ $('request').onsubmit=e=>{
   const g=img.getContext('2d');g.fillStyle=paperColor();g.fillRect(0,0,800,500);g.drawImage(cache,0,0,800,500);
   req.thumbnail=img.toDataURL().split(',')[1];
  }
- send(req);askBox.close();progress('Preparing drawing · '+backend+'…');
+ send(req);askBox.close();progress('Preparing drawing · '+agentName()+'…');
 };
 function assistantEvent(m){
  switch(m.state){
  case 'identity':
-  if(!askBox.open)return;
-  if((m.backend==='offline')!==offline())return;
-  backend=m.backend;
-  const label={claude:'Claude',codex:'Codex',grok:'Grok',pi:'Pi',local:'local model',opencode:'OpenCode'}[backend]||backend;
-  askBox.querySelector('h2').textContent=offline()?'Draw on this device':backend?'Ask '+label:'Ask agent';
-  mic.disabled=$('go').disabled=!backend;
-  if(!backend)$('micStatus').textContent=m.message;
+  if(askBox.open)agentsReady(m);
   break;
- case 'thinking':progress('Preparing drawing · '+backend+'…');break;
+ case 'models':
+  if(!askBox.open||m.backend!==backend)return;
+  available=m.models;loaded=true;
+  filter.hidden=Object.keys(available).length<=25;
+  $('modelNote').textContent=m.message||'';
+  if(picked.get(backend)&&!Object.hasOwn(available,picked.get(backend))){
+   $('autoDraw').checked=false;
+   $('modelNote').textContent='Previous model unavailable. Review the model before drawing.';
+  }
+  showModels();
+  break;
+ case 'thinking':progress('Preparing drawing · '+agentName()+'…');break;
  case 'drawing':progress('Drawing · '+m.count+' strokes',true);break;
  case 'transcribing':$('micStatus').textContent='Transcribing on this device…';break;
  case 'transcript':
   if(!transcribing||!askBox.open)return;
-  transcribing=false;mic.disabled=$('go').disabled=false;
+  transcribing=false;mic.disabled=false;updateButtons();
   $('engine').disabled=false;
   field.value=m.text;$('micStatus').textContent=m.ms!==undefined?'TinyASR · '+m.ms+' ms · Check the words before drawing.':'';
   if(!matchMedia('(pointer:coarse)').matches)field.focus();
@@ -166,7 +248,7 @@ function finishSpeech(){
  releaseMic();
  if(!r.voice){$('micStatus').textContent='No speech detected. Try again or type your request.';return}
  if(tiny()){
-  transcribing=true;$('engine').disabled=mic.disabled=$('go').disabled=true;
+  transcribing=true;updateButtons();$('engine').disabled=mic.disabled=$('go').disabled=true;
   $('micStatus').textContent='Transcribing with TinyASR…';
   const samples=new Float32Array(r.blocks.length*2048);
   r.blocks.forEach((b,i)=>samples.set(b,i*2048));
@@ -175,7 +257,7 @@ function finishSpeech(){
  }
  let raw='';
  for(const block of r.blocks)raw+=String.fromCharCode(...new Uint8Array(block.buffer));
- transcribing=true;$('engine').disabled=mic.disabled=$('go').disabled=true;
+ transcribing=true;updateButtons();$('engine').disabled=mic.disabled=$('go').disabled=true;
  send({op:'dictate',audio:btoa(raw)});
 }
 mic.onclick=async()=>{
@@ -185,6 +267,7 @@ mic.onclick=async()=>{
  try{
   $('engine').disabled=$('go').disabled=mic.disabled=true;
   $('micStatus').textContent='Waiting for microphone access…';
+  updateButtons();
   r.context=new AudioContext({sampleRate:16000});
   await r.context.resume();
   const stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,noiseSuppression:true}});

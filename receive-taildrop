@@ -1,8 +1,0 @@
-#!/bin/sh
-# Run explicitly on the receiving XPS. Taildrop retrieves the entire inbox.
-set -eu
-umask 077
-dir="${1:-$HOME/Downloads/Taildrop}"
-mkdir -p -- "$dir"
-printf 'Receiving all Taildrop files in %s. Press Ctrl+C to stop.\n' "$dir"
-exec tailscale file get --loop --conflict=rename "$dir"

@@ -9,10 +9,9 @@ os.chdir(ROOT)
 
 
 @contextmanager
-def server(tmp, simulate=True, stage=False, extras=()):
+def server(tmp, stage=False, extras=()):
     proc = subprocess.Popen(
         ["python3", "-S", "whiteboard", "--data", str(tmp)]
-        + (["--simulate"] if simulate else [])
         + (["--stage"] if stage else [])
         + list(extras),
         stdout=subprocess.PIPE,
@@ -31,7 +30,7 @@ def server(tmp, simulate=True, stage=False, extras=()):
 
 def launch(p, t, extra_args=()):
     root = t / "browser"
-    runpy.run_path("tablet")["profile"](root, t / "127.0.0.2/host.pem")
+    root.mkdir(exist_ok=True)
     return p.chromium.launch(
         executable_path=os.getenv("BROWSER"),
         env={
@@ -61,18 +60,6 @@ def page(b, w, h, url, touch=False):
     return t
 
 
-def pair(h, t, draw=True):
-    h.locator("#link").click()
-    h.get_by_text("New pairing code").click()
-    code = h.locator("output").inner_text()
-    t.fill("#code", code)
-    t.get_by_role("button", name="Pair device", exact=True).click()
-    h.get_by_text("Allow drawing" if draw else "View only", exact=True).last.click()
-    wait(t, "connected")
-    h.get_by_text("Close", exact=True).click()
-    t.wait_for_timeout(150)
-
-
 if __name__ == "__main__":
     with (
         tempfile.TemporaryDirectory() as tmp,
@@ -81,10 +68,8 @@ if __name__ == "__main__":
     ):
         b = launch(p, Path(tmp))
         h = page(b, 1440, 900, url)
-        t = page(b, 1024, 768, "https://127.0.0.2:8771/", True)
-        pair(h, t)
-        t.touchscreen.tap(400, 400)
+        wait(h, "connected")
+        h.mouse.click(400, 400)
         wait(h, "doc.index===1")
-        (ROOT / "results").mkdir(exist_ok=True)
-        t.screenshot(path=ROOT / "results/smoke.png")
-        print("ok")
+        b.close()
+        print("PASS local launch and mouse input")

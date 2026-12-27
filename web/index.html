@@ -3,18 +3,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#14161f">
-<title>Whiteboard · Omarchy</title>
+<title>Doodle</title>
 <link rel="stylesheet" href="/app.css">
 <body>
 <header>
   <svg class="brand" viewBox="0 0 36 30" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M3 21 13 6 10 24 25 6 21 24 33 10"/></svg>
-  <strong>Whiteboard</strong><i></i>
+  <strong>Doodle</strong><i></i>
   <button id="name">Untitled</button>
   <span class="space"></span>
   <button id="ask" title="Draw by voice or text (D)" aria-label="Draw by voice or text" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10v4m4-8v12m5-15v18m5-15v12m4-8v4"/></svg><span>Voice draw</span></button>
-  <button id="link"><span id="lamp"></span><span id="status" role="status">Connecting</span></button>
+  <span id="connection"><span id="lamp"></span><span id="status" role="status">Connecting</span></span>
   <i></i>
-  <button id="drop" data-icon="drop" aria-label="Send to device" hidden><span>Send</span></button>
   <button id="export" data-icon="save" aria-label="Export"><span>Export</span></button>
   <button id="present" data-icon="expand" aria-label="Present"></button>
   <button id="more" data-icon="more" aria-label="More"></button>
@@ -22,8 +21,8 @@
 <main>
   <div id="page">
     <img id="picture" alt="" hidden>
-    <canvas id="ink" width="1600" height="1000" aria-label="Whiteboard drawing surface"></canvas>
-    <div id="agentTip" hidden><svg viewBox="0 0 22 24" width="22" height="24"><path d="M1 1 7 22 11 13 21 10Z" fill="currentColor" stroke="#13151e" stroke-width="1.4" stroke-linejoin="round"/></svg><span>Agent</span></div>
+    <canvas id="ink" width="1600" height="1000" aria-label="Doodle drawing surface"></canvas>
+    <div id="agentTip" hidden><svg viewBox="0 0 22 24" width="22" height="24"><path d="M1 1 7 22 11 13 21 10Z" fill="currentColor" stroke="var(--bg)" stroke-width="1.4" stroke-linejoin="round"/></svg><span>Agent</span></div>
     <div id="beam" hidden></div>
   </div>
 </main>
@@ -36,7 +35,12 @@
 <dialog id="askBox">
   <form id="request">
     <div class="row"><h2>Draw on this device</h2><span class="space"></span><button type="button" id="dismiss" aria-label="Close request">×</button></div>
-    <select id="engine" aria-label="Drawing engine" hidden><option value="offline">On this device</option><option value="agent">Omarchy agent</option></select>
+    <div id="picker" hidden>
+      <label>Draw with<select id="engine" aria-label="Drawing engine"><option value="offline">On this device</option><option value="agent">Omarchy default</option></select></label>
+      <label id="modelLabel">Model<select id="model" aria-label="Model"></select></label>
+      <input type="search" id="modelFilter" placeholder="Filter models…" aria-label="Filter models" hidden>
+      <small id="modelNote" role="status"></small>
+    </div>
     <textarea id="description" required maxlength="1200" rows="3" aria-label="Drawing request" placeholder="Draw a sailboat crossing a moonlit bay…"></textarea>
     <div id="ideas" hidden></div>
     <div class="row options">
@@ -60,11 +64,8 @@
 <div id="busy" hidden><span role="status"></span><button id="stop">Stop</button></div>
 <dialog id="menu"><div id="panel"></div></dialog>
 <dialog id="gate">
-  <form id="connect">
-    <h2>Omarchy Whiteboard</h2>
-    <p id="help">Opening board…</p>
-    <div id="key" hidden><input type="text" id="code" inputmode="numeric" autocomplete="off" placeholder="0000 0000" aria-label="Pairing code" required maxlength="9" pattern="[0-9]{4} ?[0-9]{4}"><button class="primary">Pair device</button></div>
-  </form>
+  <h2>Doodle</h2>
+  <p id="help">Opening board…</p>
 </dialog>
 <input id="file" type="file" hidden accept="image/png,image/jpeg,image/webp">
 <script src="/ink.js"></script><script src="/app.js"></script><script src="/ask.js"></script>

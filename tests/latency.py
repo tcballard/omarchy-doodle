@@ -1,4 +1,4 @@
-"""Loopback timing from tablet pointermove to a new visible XPS canvas pixel."""
+"""Loopback timing from local pointermove to a visible pixel in a second window."""
 
 from verify import *
 import statistics
@@ -6,9 +6,9 @@ import statistics
 with tempfile.TemporaryDirectory() as tmp, server(tmp) as url, sync_playwright() as p:
     b = launch(p, Path(tmp))
     h = page(b, 1600, 900, url)
-    t = page(b, 1024, 768, LAN, True)
+    t = page(b, 1024, 768, url, True)
     wait(h, "connected")
-    pair(h, t)
+    wait(t, "connected")
     t.evaluate(
         """()=>main.addEventListener('pointermove',()=>window.start=performance.timeOrigin+performance.now(),true)"""
     )

@@ -5,10 +5,10 @@
   "owner": "tcballard",
   "repo": "omarchy-whiteboard",
   "slug": "omarchy-whiteboard",
-  "name": "Omarchy Whiteboard",
+  "name": "Doodle",
   "author": "Tom Ballard",
   "id": "io.github.tcballard.omarchy_whiteboard",
-  "description": "A shared drawing board for Omarchy and Orchard Linux.",
+  "description": "A desktop drawing app for Omarchy with offline dictation and optional agents.",
   "year": "2026",
   "inspiration": "",
   "initialized": true

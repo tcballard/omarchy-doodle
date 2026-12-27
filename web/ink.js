@@ -16,7 +16,7 @@ const ctx=ink.getContext('2d'), base=cache.getContext('2d');
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const id=()=>Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>x.toString(16).padStart(2,'0')).join('');
 const focus=()=>document.body.classList.contains('focus');
-const editable=()=>connected && role!=='view' && !focus();
+const editable=()=>connected && !focus();
 function layout(){
  const w=main.clientWidth,h=main.clientHeight;
  scale=Math.min(w/W,h/H)*zoom;
@@ -72,8 +72,6 @@ function follow(s){
  if(!s?.agent)return;
  const tip=$('agentTip'), x=s.p.at(-2)/W, y=s.p.at(-1)/H;
  tip.lastElementChild.textContent=s.offline?'Local':'Agent';
- const color=palette[doc.paper][s.color];
- tip.style.color=color;tip.style.setProperty('--tip',color);
  tip.classList.toggle('flip',x>.91);tip.classList.toggle('above',y>.9);
  tip.style.left=x*100+'%';tip.style.top=y*100+'%';tip.hidden=false;
  clearTimeout(tipTimer);tipTimer=setTimeout(()=>tip.hidden=true,225);
@@ -119,6 +117,11 @@ function pinch(){
  return {x:(a[0]+b[0])/2-main.clientWidth/2,y:(a[1]+b[1])/2-main.offsetTop-main.clientHeight/2,
          dist:Math.max(8,Math.hypot(a[0]-b[0],a[1]-b[1]))};
 }
+// Chromium can swallow the next button click after a fast canvas drag.
+// Keep drawing on Pointer Events, but preserve tap-to-exit in presentation mode.
+main.addEventListener('touchstart',e=>{
+ if(editable()&&e.cancelable)e.preventDefault();
+},{passive:false});
 main.onpointerdown=e=>{
  if(!connected||focus()||e.button!==0)return;
  main.setPointerCapture(e.pointerId);
@@ -202,11 +205,10 @@ function svgExport(){
  }
  return svg+'<defs>'+defs+'</defs>'+stack+'</svg>';
 }
-function download(kind,callback){
+function download(kind){
  const name=doc.name.replace(/[^a-z0-9_-]/gi,'_');
  function save(blob){
   if(!blob){toast('Export failed');return}
-  if(callback){callback(blob);return}
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name+'.'+kind;
   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
  }

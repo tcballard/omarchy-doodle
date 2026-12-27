@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local whiteboard drawing client. No desktop input or pairing authority."""
+"""Local whiteboard drawing client. Limited to drawing on a temporary stage."""
 
 import argparse, asyncio, json, sys, time, math, secrets
 from pathlib import Path

@@ -1,11 +1,8 @@
-"""Exercise the v0.0.2 interface over loopback with separate Chromium storage contexts."""
+"""Verify the desktop board in local browser windows at different sizes."""
 
 from smoke import *
-import json, re, xml.etree.ElementTree as ET
+import json, math, re, xml.etree.ElementTree as ET
 from PIL import Image, ImageChops
-
-
-LAN = "https://127.0.0.2:8771/"
 
 
 def touch(t):
@@ -62,44 +59,24 @@ def check():
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
         tmp = Path(tmp)
         with server(tmp) as url:
-            cert = tmp / "127.0.0.2/host.pem"
-            good = subprocess.run(
-                ["./tablet", "--check", cert],
-                input="MATCH\n",
-                text=True,
-                capture_output=True,
-            )
-            assert good.returncode == 0 and "TLSv1.3" in good.stdout
-            bad = subprocess.run(
-                ["./tablet", "--check", cert],
-                input="NO\n",
-                text=True,
-                capture_output=True,
-            )
-            assert bad.returncode != 0
             b = launch(p, tmp)
             h = page(b, 1600, 900, url)
+            t = page(b, 1024, 768, url, True)
             wait(h, "connected")
-            t = page(b, 1024, 768, LAN, True)
-            t.fill("#code", "12345678")
-            t.click("#key button")
-            wait(t, 'document.querySelector("#help").innerText.includes("invalid")')
-            pair(h, t)
-            print(
-                "PASS verified leaf, rejected fingerprint, invalid code and host-approved pairing"
-            )
-            v = page(b, 900, 710, LAN)
-            pair(h, v, False)
-            v.evaluate(
-                """()=>{window.errs=[];socket.addEventListener('message',e=>{if(JSON.parse(e.data).op==='error')errs.push(e.data)});send({op:'clear'});send({op:'undo'});send({op:'invite'});}"""
-            )
-            wait(v, "errs.length===3")
-            t.evaluate("()=>{send({op:'image',value:''});send({op:'stop'})}")
-            t.wait_for_selector("#notice")
-            assert h.evaluate("devices.devices.length===2&&doc.index===0")
-            print(
-                "PASS server denied viewer edits and admin actions, denied tablet screenshot replacement"
-            )
+            wait(t, "connected")
+            assert not h.locator("#drop,#link,#code").count()
+            assert h.inner_text("#status") == "Local"
+            h.evaluate("""()=>{
+                window.rejections = 0
+                socket.addEventListener('message', e=>{
+                    if(JSON.parse(e.data).op==='error')window.rejections++
+                })
+                for (const op of ['targets','send_png','networks','start_share','invite'])
+                    send({op})
+            }""")
+            wait(h, "window.rejections===5")
+            assert h.evaluate("connected && doc.index===0")
+            print("PASS desktop toolbar and rejection of retired device commands")
             r = t.locator("#ink").bounding_box()
             known = [
                 (r["x"] + r["width"] * x, r["y"] + r["height"] * 0.5)
@@ -112,13 +89,29 @@ def check():
             assert h.evaluate("doc.index===0")
             finger("Move", known[2])
             finger("End")
-            d = synced(t, h, v)
+            d = synced(t, h)
             assert d["index"] == 1
             s = d["items"][0]
             assert s["p"] == [400, 500, 800, 500, 1200, 500], s
             print(
                 "PASS finger-down visible before lift, 4:3 → 16:9 exact mapped points"
             )
+            draw(
+                finger,
+                [
+                    (
+                        r["x"] + r["width"] * (0.5 + 0.4 * math.cos(i * math.pi / 30)),
+                        r["y"]
+                        + r["height"] * (0.5 + 0.41 * math.sin(i * math.pi / 30)),
+                    )
+                    for i in range(61)
+                ],
+            )
+            wait(h, "doc.index===2")
+            t.tap("#undo")
+            wait(h, "doc.index===1")
+            assert synced(h, t)["items"][0] == s
+            print("PASS one touch on Undo after circling preserves the earlier stroke")
             for w, height in [(768, 1024), (390, 844), (1024, 768)]:
                 t.set_viewport_size(dict(width=w, height=height))
                 t.wait_for_timeout(120)
@@ -200,7 +193,7 @@ def check():
             t.click("#undo")
             wait(h, "items().length===11")
             wait(t, "doc.index===11 && doc.items.at(-1).tool==='clear'")
-            assert synced(t, h, v)["index"] == 11
+            assert synced(t, h)["index"] == 11
             print(
                 "PASS eraser, rapid undo and redo, history branching, recoverable clear"
             )
@@ -212,7 +205,7 @@ def check():
             finger("End")
             h.mouse.click(500, 300)
             wait(t, "connected&&doc.index===12")
-            d = synced(h, t, v)
+            d = synced(h, t)
             assert len({x["id"] for x in d["items"]}) == len(d["items"]) == 12
             print(
                 "PASS mid-stroke interruption discarded unfinished ink, missing host stroke restored once"
@@ -226,7 +219,7 @@ def check():
             )
             draw(finger, [(350, 440), (440, 480)])
             wait(h, "doc.index===13")
-            snapshot = synced(t, h, v)
+            snapshot = synced(t, h)
             assert "<image " in export(h, "svg", tmp).read_text()
             assert Image.open(export(h, "png", tmp)).getpixel((410, 500))[:3] == (
                 41,
@@ -236,23 +229,13 @@ def check():
             print(
                 "PASS light paper, selected PNG underlay and SVG/PNG annotation export"
             )
-            token = t.evaluate("token")
-            h.click("#link")
-            h.get_by_text(re.compile("Revoke ")).first.click()
-            wait(t, "!connected&&doc===null")
-            t.evaluate("token='" + token + "'; connect()")
-            wait(t, "!token && !connected")
-            h.get_by_text("Stop sharing").click()
-            wait(v, "!connected")
-            wait(h, "devices.url===''")
-            print("PASS immediate revoke, rejected stale grant, stop sharing")
             h.wait_for_timeout(350)
             assert json.loads((tmp / "board.json").read_text()) == snapshot
-        with server(tmp, False) as url:
+        with server(tmp) as url:
             h = page(b, 1280, 800, url)
             wait(h, "connected")
             assert h.evaluate("doc") == snapshot
-            assert h.evaluate("devices.url===''")
+            assert h.inner_text("#status") == "Local"
             print(
                 "PASS saved JSON before shutdown and offline local restart with same document"
             )

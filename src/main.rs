@@ -16,6 +16,6 @@ fn main() {
         host.arg("--app").args(args);
     }
     let error = host.exec();
-    eprintln!("{APP_ID}: cannot start the Whiteboard host: {error}");
+    eprintln!("{APP_ID}: cannot start the Doodle host: {error}");
     std::process::exit(1);
 }

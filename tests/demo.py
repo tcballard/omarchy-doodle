@@ -321,34 +321,34 @@ if __name__ == "__main__":
     ):
         b = launch(p, Path(tmp))
         h = page(b, 1600, 900, url)
-        t = page(b, 1024, 768, LAN, True)
+        t = page(b, 1024, 768, url, True)
         wait(h, "connected")
         h.click("#name")
         h.fill("#panel input", "Flight plan")
         h.get_by_text("Rename").click()
-        pair(h, t)
+        wait(t, "connected")
         finger = touch(t)
         rect = t.locator("#ink").bounding_box()
         count = 0
         sketch()
         assert synced(t, h)["index"] == count
         t.wait_for_timeout(250)
-        t.screenshot(path=out / "Whiteboard-iPad.png")
+        t.screenshot(path=out / "Doodle-Compact.png")
         color(3)
         line(ellipse(1010, 218, 192, 102, 31, -0.23))
         wait(h, "doc.index===" + str(count))
-        h.screenshot(path=out / "Whiteboard-XPS.png")
+        h.screenshot(path=out / "Doodle-Desktop.png")
         t.click("#undo")
         wait(h, "doc.index===" + str(count - 1))
         assert synced(t, h)["index"] == count - 1
         h.click("#present")
         h.wait_for_timeout(1850)
-        h.screenshot(path=out / "Whiteboard-Presenter.png")
+        h.screenshot(path=out / "Doodle-Presenter.png")
         h.keyboard.press("Escape")
         more(t, "Light paper")
         wait(h, "doc.paper==='day'")
         t.wait_for_timeout(250)
-        t.screenshot(path=out / "Whiteboard-Paper.png")
+        t.screenshot(path=out / "Doodle-Paper.png")
         more(t, "Tokyo Night")
         wait(h, "doc.paper==='night'")
         for kind in ("png", "svg"):
@@ -360,5 +360,5 @@ if __name__ == "__main__":
         print(
             "PASS",
             count,
-            "touch strokes, shared circle, undo, presenter, light paper, exports reopened",
+            "touch strokes, circle, undo, presenter, light paper, exports reopened",
         )

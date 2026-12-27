@@ -1,9 +1,12 @@
 [Desktop Entry]
 Type=Application
-Name=Omarchy Whiteboard
-Comment=Sketch and dictate locally with optional sharing
+Name=Doodle
+GenericName=Whiteboard
+Keywords=drawing;sketch;ink;
+Comment=Draw by hand, dictate shapes or choose an agent
 Exec=omarchy-whiteboard
 Icon=io.github.tcballard.omarchy_whiteboard
 Terminal=false
 Categories=Utility;
+StartupWMClass=chrome-doodle.localhost__-Default
 StartupNotify=true
