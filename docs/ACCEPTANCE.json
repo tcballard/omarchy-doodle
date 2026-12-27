@@ -1,12 +1,50 @@
 {
-  "status": "not-run",
-  "input_commit": null,
-  "date": null,
-  "platform": null,
-  "omarchy_version": null,
-  "commands": [],
-  "results": [],
+  "status": "partial",
+  "input_commit": "5bc9e54bfd7abf83c227c5e48e9655e3a38d3112",
+  "date": "2026-12-27",
+  "platform": "Dell XPS, Omarchy Linux x86_64, Chromium 159.0.8154.58",
+  "omarchy_version": "dev (5b88ba0877)",
+  "scope": "Doodle 0.1.0 desktop source candidate",
+  "commands": [
+    "./tests/run",
+    "desktop-file-validate packaging/*.desktop",
+    "cargo fmt --check",
+    "cargo test --locked --no-default-features",
+    "cargo clippy --locked --all-targets -- -D warnings",
+    "cargo build --locked --release",
+    "target/release/omarchy-whiteboard --smoke-test",
+    "./install-local",
+    "./install-local --agent",
+    "./setup-voice",
+    "./setup-voice --check",
+    "python3 tests/launcher.py",
+    "python3 tests/smoke.py",
+    "python3 tests/theme.py",
+    "make test",
+    "make test-standalone",
+    "make test-ask",
+    "python3 tests/picker.py",
+    "python3 tests/agent.py",
+    "make timing",
+    "make captures",
+    "python3 tests/record.py",
+    "ffprobe -v error -show_streams results/Moonshot.mp4",
+    "ffmpeg -v error -xerror -i results/Moonshot.mp4 -f null -"
+  ],
+  "results": [
+    "Clean checkout passed portable checks on Python 3.11.18 and 3.14.10, including 117 drawing combinations and rejection of retired device flags. Rust 1.85 built the launcher and passed lint and startup checks. The Rust test target contains no unit tests.",
+    "Chromium and Playwright 1.62.0 on Python 3.12.16 passed the browser suite in loopback-only network namespaces. Coverage included mouse and simulated touch input, window bounds, gestures, undo and redo, reconnects, restart, backgrounds, theme changes and PNG and SVG output.",
+    "The isolated desktop profile retained a drawn line across an upgrade from the offline launcher to the agent launcher. Reopening restored the line. Removing the three installed files preserved the board checksum. The D shortcut opens an empty prompt after the fix.",
+    "Desktop metadata and both launcher modes passed. The XPS dock showed the themed Doodle scribble in an earlier visual check.",
+    "A fresh setup downloaded the pinned speech assets on ed979af. The candidate verified those files and recognized synthetic speech offline as Draw the Omarchy logo. The test checked transcript review, editable strokes, export and persistence.",
+    "Simulated CLIs passed routing for Gemini, Claude, Codex, DeepSeek, Grok and Fluence with and without speech. Cancellation, invalid responses and manual edit protection passed.",
+    "Live default Gemini via agy 1.5.32 produced 20 confirmed strokes on ed979af. PNG and SVG export and manual undo passed. The only subsequent runtime change was the D shortcut fix.",
+    "The rehearsal pen confirmed 114 strokes in 14.98 seconds and protected manual edits. For 30 strokes between two local browser windows, median pointer-to-pixel time was 33.4 ms and p95 was 34.8 ms. Screenshot checks covered 115 strokes, undo, presentation and light paper.",
+    "The recording test captured 114 client strokes, a manual stroke and undo. All 570 frames of the 19-second 1440 × 1080 H.264 video decoded without errors."
+  ],
   "limitations": [
-    "No live Omarchy desktop acceptance recorded."
+    "The second Omarchy installation check in RELEASE.md remains open. The fresh desktop profile ran on the same XPS.",
+    "The owner reported testing the physical XPS microphone. The automated candidate run used Flite audio with a local FFmpeg adapter because the installed FFmpeg lacks the flite filter.",
+    "Only Gemini was tested live. The other provider checks used simulated CLIs. The local runs did not exercise hosted CI or the release workflow."
   ]
 }
