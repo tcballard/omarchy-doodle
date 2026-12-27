@@ -4,6 +4,7 @@ cd "$(dirname "$0")/.."
 node scripts/check.mjs
 node --test tests/*.test.mjs
 make build
+make test-cpp
 for file in web/*.js; do node --check "$file"; done
 python3 -S tests/backends.py
 python3 -S tests/local.py

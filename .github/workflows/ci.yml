@@ -17,7 +17,17 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "22"
+      - run: sudo apt-get update && sudo apt-get install -y cmake ninja-build g++
       - run: ./tests/run
+      - run: make test-asan
+      - run: make test-diff
+  arm64:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: sudo apt-get update && sudo apt-get install -y cmake ninja-build g++-aarch64-linux-gnu
+      - run: make build-arm64
+      - run: file build-arm64/doodle-host build-arm64/doodle-draw
   native:
     runs-on: ubuntu-24.04
     steps:

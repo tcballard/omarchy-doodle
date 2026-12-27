@@ -1,0 +1,102 @@
+{
+  "label": "python-v0.1.0",
+  "command": [
+    "python3",
+    "-S",
+    "./whiteboard"
+  ],
+  "startup": {
+    "runs": 5,
+    "startup_median_ms": 84.26,
+    "startup_min_ms": 81.17,
+    "startup_max_ms": 89.86,
+    "first_http_median_ms": 1.0,
+    "idle_mem_kb": {
+      "VmSize": 42516,
+      "VmHWM": 31308,
+      "VmRSS": 31308,
+      "Threads": 1,
+      "Rss": 31308,
+      "Pss": 19840,
+      "Private_Dirty": 18816
+    }
+  },
+  "active": {
+    "join_empty_ms": 0.2,
+    "connected_mem_kb": {
+      "VmSize": 42516,
+      "VmHWM": 31464,
+      "VmRSS": 31464,
+      "Threads": 1,
+      "Rss": 31464,
+      "Pss": 19889,
+      "Private_Dirty": 18844
+    },
+    "active_mem_kb": {
+      "VmSize": 125300,
+      "VmHWM": 32884,
+      "VmRSS": 32884,
+      "Threads": 2,
+      "Rss": 32884,
+      "Pss": 21296,
+      "Private_Dirty": 20248
+    },
+    "latency_move_fanout_ms": {
+      "samples": 200,
+      "median": 0.082,
+      "p95": 0.221,
+      "p99": 0.366,
+      "max": 0.385
+    },
+    "throughput": {
+      "strokes": 1000,
+      "messages": 7000,
+      "elapsed_s": 0.207,
+      "strokes_per_sec": 4821.6,
+      "messages_per_sec": 33751.5,
+      "server_cpu_s": 0.19
+    },
+    "persistence_after_burst": {
+      "saved_event_seen": true,
+      "wait_ms": 22.93,
+      "board_json_bytes": 420080
+    }
+  },
+  "large_board": {
+    "board_json_bytes": 2424245,
+    "strokes": 5000,
+    "points_ints": 500000,
+    "load_startup_ms": 113.65,
+    "ready_snapshot_ms": 17.75,
+    "undo_rtt_median_ms": 0.143,
+    "undo_rtt_p95_ms": 0.558,
+    "large_save_including_90ms_debounce_ms": 98.32,
+    "loaded_mem_kb": {
+      "VmSize": 61724,
+      "VmHWM": 50580,
+      "VmRSS": 50580,
+      "Threads": 1,
+      "Rss": 50580,
+      "Pss": 39078,
+      "Private_Dirty": 38048
+    },
+    "after_ready_mem_kb": {
+      "VmSize": 63952,
+      "VmHWM": 57368,
+      "VmRSS": 53068,
+      "Threads": 1,
+      "Rss": 53068,
+      "Pss": 41460,
+      "Private_Dirty": 40408
+    },
+    "final_mem_kb": {
+      "VmSize": 146172,
+      "VmHWM": 57576,
+      "VmRSS": 55548,
+      "Threads": 2,
+      "Rss": 55548,
+      "Pss": 43927,
+      "Private_Dirty": 42872
+    }
+  }
+}

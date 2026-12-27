@@ -1,0 +1,100 @@
+{
+  "label": "cpp20-v0.3.0",
+  "command": [
+    "./build/doodle-host"
+  ],
+  "startup": {
+    "runs": 5,
+    "startup_median_ms": 1.43,
+    "startup_min_ms": 1.23,
+    "startup_max_ms": 1.71,
+    "first_http_median_ms": 0.38,
+    "idle_mem_kb": {
+      "VmSize": 8104,
+      "VmHWM": 4928,
+      "VmRSS": 4928,
+      "Threads": 1,
+      "Rss": 4928,
+      "Pss": 888,
+      "Private_Dirty": 280
+    }
+  },
+  "active": {
+    "join_empty_ms": 0.47,
+    "connected_mem_kb": {
+      "VmSize": 8104,
+      "VmHWM": 4936,
+      "VmRSS": 4936,
+      "Threads": 1,
+      "Rss": 4936,
+      "Pss": 872,
+      "Private_Dirty": 256
+    },
+    "active_mem_kb": {
+      "VmSize": 90772,
+      "VmHWM": 5924,
+      "VmRSS": 5924,
+      "Threads": 1,
+      "Rss": 5924,
+      "Pss": 1615,
+      "Private_Dirty": 924
+    },
+    "latency_move_fanout_ms": {
+      "samples": 200,
+      "median": 0.034,
+      "p95": 0.111,
+      "p99": 0.23,
+      "max": 0.362
+    },
+    "throughput": {
+      "strokes": 1000,
+      "messages": 7000,
+      "elapsed_s": 0.135,
+      "strokes_per_sec": 7425.7,
+      "messages_per_sec": 51979.7,
+      "server_cpu_s": 0.04
+    },
+    "persistence_after_burst": {
+      "saved_event_seen": true,
+      "wait_ms": 9.11,
+      "board_json_bytes": 420080
+    }
+  },
+  "large_board": {
+    "board_json_bytes": 2424245,
+    "strokes": 5000,
+    "points_ints": 500000,
+    "load_startup_ms": 9.74,
+    "ready_snapshot_ms": 8.12,
+    "undo_rtt_median_ms": 0.027,
+    "undo_rtt_p95_ms": 0.197,
+    "large_save_including_90ms_debounce_ms": 95.41,
+    "loaded_mem_kb": {
+      "VmSize": 10656,
+      "VmHWM": 11244,
+      "VmRSS": 7276,
+      "Threads": 1,
+      "Rss": 7276,
+      "Pss": 3212,
+      "Private_Dirty": 2596
+    },
+    "after_ready_mem_kb": {
+      "VmSize": 17852,
+      "VmHWM": 14300,
+      "VmRSS": 14300,
+      "Threads": 1,
+      "Rss": 14300,
+      "Pss": 10236,
+      "Private_Dirty": 9540
+    },
+    "final_mem_kb": {
+      "VmSize": 99776,
+      "VmHWM": 14572,
+      "VmRSS": 14572,
+      "Threads": 1,
+      "Rss": 14572,
+      "Pss": 10263,
+      "Private_Dirty": 9556
+    }
+  }
+}

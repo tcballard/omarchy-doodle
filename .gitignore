@@ -1,4 +1,7 @@
 /target/
+/build/
+/build-asan/
+/build-arm64/
 /dist/
 /node_modules/
 *.pkg.tar.zst

@@ -5,7 +5,7 @@ import math
 from pathlib import Path
 import re
 
-WORDMARK = json.loads((Path(__file__).parent / "assets/omarchy.json").read_text())
+WORDMARK = json.loads((Path(__file__).resolve().parents[2] / "assets/omarchy.json").read_text())
 HINT = "Try “Draw a blue circle on the left”, “Add a green arrow” or “Draw the Omarchy logo”."
 COLOURS = {
     "red": "rose",
