@@ -83,5 +83,8 @@ if __name__ == "__main__":
         h.reload()
         wait(h, "connected && doc.index===1")
         assert h.evaluate("doc.items[0]") == stroke
+        h.keyboard.press("d")
+        wait(h, "$('askBox').open")
+        assert h.input_value("#description") == "", "Shortcut leaked into the prompt"
         b.close()
-        print("PASS mouse drag, keyboard undo/redo and reload")
+        print("PASS mouse drag, keyboard undo/redo, reload and clean prompt")

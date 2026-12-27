@@ -137,7 +137,7 @@ $('more').onclick=()=>{
 document.onkeydown=e=>{
  if(menu.open||gate.open||$('askBox').open||!connected)return;
  if(e.key==='Escape'&&!$('busy').hidden){$('stop').click();return}
- if(e.key==='d'&&!$('ask').hidden&&!focus()&&!e.ctrlKey&&!e.metaKey){$('ask').click();return}
+ if(e.key==='d'&&!$('ask').hidden&&!focus()&&!e.ctrlKey&&!e.metaKey){e.preventDefault();$('ask').click();return}
  if(focus()){if(e.key==='Escape')present();return}
  if(e.ctrlKey||e.metaKey){
   if(e.key.toLowerCase()==='z'&&editable()){e.preventDefault();send({op:e.shiftKey?'redo':'undo'})}
