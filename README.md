@@ -1,49 +1,98 @@
 <h1 align="center">Doodle</h1>
 
-<p align="center">Draw by hand, dictate shapes offline or ask an agent to sketch on your Omarchy desktop.</p>
+<p align="center">A whiteboard for Omarchy that takes dictation.</p>
 
-<p align="center"><a href="https://github.com/tcballard/omarchy-badges"><img alt="Built for Omarchy: App" height="20" src="https://raw.githubusercontent.com/tcballard/omarchy-badges/75975e5b5bf75e7ede3764bcd2950046f7abfe2c/badges/v1/omarchy-app.svg"></a></p>
+<p align="center"><a href="https://github.com/tcballard/omarchy-badges"><img alt="Built for Omarchy App" height="20" src="https://raw.githubusercontent.com/tcballard/omarchy-badges/75975e5b5bf75e7ede3764bcd2950046f7abfe2c/badges/v1/omarchy-app.svg"></a></p>
 
-**v0.1.0** · [Desktop setup](#start-on-an-omarchy-desktop) · [Voice and agent drawing](ASK.md) · [Verification](TESTS.md)
+Type “Draw the Omarchy logo” or [say it out loud](#voice-drawing). Doodle draws the outline offline in ten pen strokes. Undo the last one, finish it by hand or [ask your agent](#draw-with-an-agent) to add to the sketch. Export the result as a PNG or SVG.
+
+<p align="center">
+  <a href="examples/original.svg"><img src="examples/original.svg" width="560" alt="Moon shot sketch with a blue rocket, an orange exhaust plume and a dotted flight path to a violet moon"></a><br>
+  <sub><em>Moon shot</em> · <a href="FILMING.md#rehearse-the-sample-rocket">Replay this 114-stroke example</a></sub>
+</p>
+
+**[Install Doodle on Omarchy](#start-on-an-omarchy-desktop)** · [v0.1.0 release notes](docs/releases/v0.1.0.md)
+
+**v0.1.0 is desktop only.** The iPad demo is planned for v0.2.0.
 
 ## Start on an Omarchy desktop
 
-Doodle runs a local Python host and a Chromium app window. Install Python 3.11+ and Chromium, then run these commands from the source folder.
+You’ll need Git, Python 3.11+ and Chromium. The launcher runs Doodle from the cloned folder, so choose a location you’ll keep.
 
 ```sh
-./setup-voice
-./install-local --agent
+git clone --branch v0.1.0 https://github.com/tcballard/omarchy-doodle.git
+cd omarchy-doodle
+./install-local
 ```
 
-Open the app menu with **Super + Space** and search for **Doodle**. The scribble uses the desktop accent at install time. Rerun the installer after moving the folder or to update the icon colour. The desktop launcher opens a regular window on 127.0.0.1:8772. Chromium uses the local name `doodle.localhost` so the dock can identify Doodle separately from other local apps. After updating from an older launcher, reopen the window to refresh its icon. Your board and undo history reopen from `~/.local/share/omarchy-whiteboard/board.json`. Temporary filming stages have their own boards.
+Press **Super + Space** and open **Doodle**. Press **D**, type **Draw the Omarchy logo** and choose **Draw**. Once the pen stops, press **Ctrl + Z** to undo one stroke and **Ctrl + Shift + Z** to put it back. This works without a microphone or an agent account.
 
-Omit `./setup-voice` for typed requests and manual drawing. Omit `--agent` to keep only the offline interpreter. With agents enabled, press **D** to choose a provider or **On this device**. A provider may charge for use. See [agent selection and privacy](ASK.md#agent-selection-and-privacy).
-
-Keep the source folder in place. Close the Doodle window to save and stop the local host. For a disposable board, use `./whiteboard --app --windowed --stage --agent --port 8870` with the regular app closed. Export anything you want to keep before closing a stage. See the [recording guide](FILMING.md).
-
-## Colours
-
-The toolbar and controls follow the local Omarchy palette. Doodle checks for changes when focused and every five seconds while visible. The browser supplies a fallback on other desktops. Paper and ink colours are independent of the desktop theme, so exports stay consistent.
+If you already have the source or move it later, run `./install-local` from that folder. Upgrading from Whiteboard? Doodle keeps the old launcher name and [board location](#your-board).
 
 ## Voice drawing
 
-Tap **Voice draw → Dictate**, allow the microphone, say “Draw the Omarchy logo” and pause or press **Finish**. Review the transcript, then tap **Draw**. Try “Draw a blue circle on the left and a green star on the right”. The local vocabulary and wordmark use editable pen strokes. You can always type. When speech files are missing, **Quick draw** still works.
+Close Doodle and run `./setup-voice` once from the source folder. It downloads and verifies the English speech files. Reopen Doodle, press **D** and choose **On this device** if the agent picker is visible.
+
+1. Click **Dictate** and allow microphone access.
+2. Say “Draw a blue rocket on the left and an amber sun on the right”.
+3. Pause or click **Finish**. Check the transcript, correct any words and click **Draw**.
+
+Built-in dictation runs locally. You can combine up to three [supported shapes and symbols](ASK.md#on-this-device) with colours, sizes and positions. If Doodle can’t draw a request locally, it leaves the board alone and never forwards the request to an agent.
+
+## Draw with an agent
+
+For an original illustration, sign in to a [supported agent CLI](ASK.md#agent-selection-and-privacy), close Doodle and run `./install-local --agent`. Reopen Doodle and press **D**. **Draw with** starts on your Omarchy default. You can switch agents for this session or choose **On this device** without changing your system default.
+
+Try “Draw a sailboat crossing a moonlit bay”. Choose **Add to sketch** to keep existing ink. If you draw while the agent is planning, Doodle keeps your edits and discards the agent’s response. Press **Stop** mid-drawing to keep only the strokes already on the board.
+
+**What leaves your desktop?** An agent may send your words to its provider and incur charges. **Add to sketch** also shares a preview of the ink. Doodle excludes the background image and undo history. [Review what each client receives](ASK.md#agent-selection-and-privacy).
 
 ## Drawing and annotation
 
-- Drag to draw. Hold Ctrl and scroll to zoom, or use two fingers to pan and pinch on a touchscreen. Tap the fit icon to reset. The dot grid guides drawing and stays out of exports.
-- The tray holds a pen, fineliner, translucent highlighter, eraser and temporary laser. Select a colour or use the dot at the right for widths. Each pen remembers its own settings for the tab. Keys 1–5 select tools. Use Ctrl+Z and Ctrl+Shift+Z for undo and redo. Clear ink is reversible. Use 0 to fit.
-- The … menu switches between Tokyo Night and light paper. Existing ink follows the palette. Choose a PNG, JPEG or WebP screenshot or slide image under 20 MB. It is scaled to fit at most 1600 × 1000. Replacing the background keeps the ink. Clear first for a clean slide. Image changes have no undo. Export before replacing a background.
-- Presentation hides tools. The board uses a fixed 1600 × 1000 canvas without aspect distortion. Laser marks expire after 650 ms without movement. Only committed strokes export. There is no live desktop overlay or presentation-file reader.
-- Click **Export** for a PNG image or SVG drawing. Press **P** for presentation and **Esc** to return.
-- Host saves are debounced by 90 ms and atomically replace the JSON file. A sudden crash can lose the latest changes. The prototype targets short sessions, with a limit of roughly one million point pairs or 15,000 operations for ink history. The two fixed ink buffers use about 12.2 MiB together before browser overhead, document, compositor and image memory. No device RAM measurement is implied.
+| Action | Controls |
+| --- | --- |
+| Draw or point | Drag with the pen, fineliner, highlighter, eraser or laser. Keys **1** through **5** select them in that order. |
+| Change ink | Pick a colour and use the dot on the right for width. Each pen remembers its settings for the tab. |
+| Move around | Hold **Ctrl** and scroll to zoom, or pan and pinch with two fingers. Press **0** to fit the board. |
+| Undo or redo | **Ctrl + Z** and **Ctrl + Shift + Z** work on hand-drawn, dictated and agent strokes. You can also undo **Clear ink**. |
+| Present | Press **P** to hide the tools and **Esc** to return. The laser fades after 650 ms. |
+| Save a copy | Choose **Export → PNG image** or **SVG drawing**. The dot grid and laser stay out of both. |
+
+To mark up a screenshot or an exported slide, open **… → Choose image…** and pick a PNG, JPEG or WebP up to 20 MB. Doodle fits it to a 1600 × 1000 board and keeps your ink on top.
+
+**Export before replacing the background.** Undo restores ink only. Use **Clear ink** to start fresh on the next slide.
+
+### Colours
+
+The toolbar checks your Omarchy theme when the window gains focus and every five seconds while visible. Switch between **Tokyo Night** and **Light paper** in the **…** menu to change the board and its ink. Changing your desktop theme leaves exported colours alone.
+
+## Your board
+
+Close the window to save your work and stop the local host. Doodle restores the board and undo history from `~/.local/share/omarchy-whiteboard/board.json` next time. Back up that file to keep an editable copy.
+
+For a disposable board, close Doodle and run `./whiteboard --app --windowed --stage --port 8870`. Add `--agent` to enable the picker. Export before closing the window. See the [recording guide](FILMING.md) for rehearsals.
+
+<details>
+<summary>Launcher, storage and session limits</summary>
+
+The Python host listens on `127.0.0.1:8772`. The dedicated Chromium window uses `doodle.localhost` so the dock recognises Doodle. The installer colours the scribble icon with your current accent. Rerun it with the same options and reopen Doodle to refresh the icon.
+
+The host waits 90 ms before saving changes and replaces the board file atomically. A crash can lose the latest edits. Plan for short sessions of up to roughly one million point pairs or 15,000 ink operations. The two ink buffers alone use about 12.2 MiB. Actual memory use also depends on the browser, document, compositor and background image.
+
+</details>
 
 ## Removal
 
-Close the app. Remove the generated launcher `~/.local/bin/omarchy-whiteboard`, the desktop entry `applications/io.github.tcballard.omarchy_whiteboard.desktop` and the icon `icons/hicolor/scalable/apps/io.github.tcballard.omarchy_whiteboard.svg`. The last two paths are relative to `$XDG_DATA_HOME`, normally `~/.local/share`. This leaves the board and its history intact. Keep a backup of that file before removing any app data.
+Close Doodle and remove these three files. The last two paths are relative to `$XDG_DATA_HOME`, normally `~/.local/share`.
+
+- `~/.local/bin/omarchy-whiteboard`
+- `applications/io.github.tcballard.omarchy_whiteboard.desktop`
+- `icons/hicolor/scalable/apps/io.github.tcballard.omarchy_whiteboard.svg`
+
+This leaves your board and history intact. Back up `board.json` before deleting any app data.
 
 ## Development
 
-Run `./tests/run` for portable checks. See [development](docs/DEVELOPMENT.md), [architecture](ARCHITECTURE.md) and the [release checklist](docs/RELEASE.md).
+Run `./tests/run` for portable checks. See [development setup](docs/DEVELOPMENT.md), [architecture](ARCHITECTURE.md), [browser tests](TESTS.md) and the [release checklist](docs/RELEASE.md).
 
 Built with the [Omarchy App Starter](https://github.com/tcballard/omarchy-app-template). [Credits](CREDITS.md) · [Doodle source licence](LICENSE)
