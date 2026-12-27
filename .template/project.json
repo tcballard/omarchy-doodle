@@ -3,13 +3,13 @@
   "templateVersion": "0.1.0",
   "kind": "app",
   "owner": "tcballard",
-  "repo": "omarchy-app-template",
-  "slug": "omarchy-app-starter",
-  "name": "Omarchy App Starter",
+  "repo": "omarchy-whiteboard",
+  "slug": "omarchy-whiteboard",
+  "name": "Omarchy Whiteboard",
   "author": "Tom Ballard",
-  "id": "io.github.tcballard.app_starter",
-  "description": "A Rust application core with a small Qt desktop window.",
+  "id": "io.github.tcballard.omarchy_whiteboard",
+  "description": "A shared drawing board for Omarchy and Orchard Linux.",
   "year": "2026",
   "inspiration": "",
-  "initialized": false
+  "initialized": true
 }

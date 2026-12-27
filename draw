@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""Local whiteboard drawing client. No desktop input or pairing authority."""
+
+import argparse, asyncio, json, sys, time, math, secrets
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "vendor"))
+from websockets.asyncio.client import connect
+
+
+def plan(path):
+    rows = json.loads(path.read_text())
+    if not isinstance(rows, list) or not 1 <= len(rows) <= 3000:
+        raise ValueError("Expected 1–3000 strokes")
+    total = 0
+    for s in rows:
+        p = s["p"]
+        if (
+            set(s) != {"tool", "color", "width", "p"}
+            or s["tool"] not in ("pen", "fine", "marker", "eraser")
+            or type(s["color"]) is not int
+            or not 0 <= s["color"] <= 5
+            or type(s["width"]) is not int
+            or not 1 <= s["width"] <= 96
+            or not isinstance(p, list)
+            or not 2 <= len(p) < 40000
+            or len(p) % 2
+            or any(
+                type(v) is not int or not 0 <= v <= (1600, 1000)[i % 2]
+                for i, v in enumerate(p)
+            )
+        ):
+            raise ValueError("Invalid stroke")
+        total += len(p)
+    if total > 500000:
+        raise ValueError("Drawing too large")
+    return rows
+
+
+def events(rows, seconds=15, fps=60):
+    """Weight the pen's travel by arc length, with short lifts between marks."""
+    weights = []
+    for s in rows:
+        p = s["p"]
+        length = sum(
+            math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1])
+            for i in range(2, len(p), 2)
+        )
+        weights.append(32 + length)
+    scale = seconds / sum(weights)
+    t = 0
+    for s, w in zip(rows, weights):
+        p = s["p"]
+        key = secrets.token_hex(12)
+        yield t, dict(s, op="start", id=key, p=p[:2])
+        duration = (w - 20) * scale
+        frames = max(1, math.ceil(duration * fps))
+        at = 2
+        for f in range(1, frames + 1):
+            n = 2 + 2 * round((len(p) // 2 - 1) * f / frames)
+            while at < n:
+                sub = p[at : min(at + 256, n)]
+                yield t + duration * f / frames, dict(op="move", id=key, at=at, p=sub)
+                at += len(sub)
+        yield t + duration, dict(op="end", id=key, at=at)
+        t += scale * w
+
+
+async def enter(folder):
+    key = json.loads((folder / "stage-session.json").read_text())
+    port = int(key["port"])
+    ws = await connect(
+        f"ws://127.0.0.1:{port}/sync",
+        origin=f"http://127.0.0.1:{port}",
+        proxy=None,
+        compression=None,
+        max_size=32000000,
+    )
+    await ws.send(json.dumps(dict(op="join", token=key["key"])))
+    m = json.loads(await ws.recv())
+    if m.get("role") != "draw":
+        await ws.close()
+        raise ValueError("No active stage")
+    return ws, m
+
+
+async def run(a):
+    if a.ink:
+        import sketch
+
+        lines = sys.stdin.read(160001) if a.ink == "-" else Path(a.ink).read_text()
+        rows = sketch.compile_lines(
+            [s.strip() for s in lines.splitlines() if s.strip()]
+        )
+    else:
+        rows = plan(a.file)
+    ws, hello = await enter(a.data)
+    try:
+        doc = hello["doc"]
+        if hello["active"]:
+            raise ValueError("A pen is down. Wait for it to lift.")
+        if doc["items"]:
+            if not a.again:
+                raise ValueError(
+                    "Stage has work on it. Use --again for a new take or restart the stage."
+                )
+            if doc["index"] != len(doc["items"]) or any(
+                not item.get("agent") and item["tool"] != "clear"
+                for item in doc["items"]
+            ):
+                raise ValueError(
+                    "Stage includes manual edits or undo history. Export, then restart the stage."
+                )
+            await ws.send(json.dumps(dict(op="clear", rev=hello["rev"])))
+            if json.loads(await ws.recv())["op"] != "clear":
+                raise ValueError("Board changed. Stopped.")
+        print(f"{len(rows)} strokes. Starting in {a.delay:g} s.", flush=True)
+        await asyncio.sleep(a.delay)
+        count = 0
+
+        async def receive():
+            nonlocal count
+            async for raw in ws:
+                msg = json.loads(raw)
+                if msg["op"] == "error":
+                    raise ValueError(msg["message"])
+                if msg["op"] == "end" and msg["id"] in our_ids:
+                    count += 1
+                    if count == len(rows):
+                        return
+            raise ValueError("Connection interrupted")
+
+        our_ids = set()
+        receiver = asyncio.create_task(receive())
+        start = time.monotonic()
+        try:
+            for stamp, msg in events(rows, a.seconds):
+                if receiver.done():
+                    await receiver
+                await asyncio.sleep(max(0, start + stamp - time.monotonic()))
+                if msg["op"] == "start":
+                    our_ids.add(msg["id"])
+                await ws.send(json.dumps(msg))
+            await asyncio.wait_for(receiver, 5)
+            print(
+                f"{count} strokes confirmed in {time.monotonic() - start:.2f}s. Your turn."
+            )
+        finally:
+            receiver.cancel()
+            await asyncio.gather(receiver, return_exceptions=True)
+    finally:
+        await ws.close()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "file", type=Path, nargs="?", default=ROOT / "examples/moonshot.json"
+    )
+    parser.add_argument(
+        "--data", type=Path, default=Path.home() / ".local/share/omarchy-whiteboard"
+    )
+    parser.add_argument(
+        "--ink", help="Direct vector commands from a file or - for standard input"
+    )
+    parser.add_argument("--seconds", type=float, default=15)
+    parser.add_argument("--delay", type=float, default=3)
+    parser.add_argument("--again", action="store_true")
+    args = parser.parse_args()
+    if not 1 <= args.seconds <= 600 or not 0 <= args.delay <= 300:
+        parser.error("Duration 1–600 s, delay 0–300 s")
+    try:
+        asyncio.run(run(args))
+    except KeyboardInterrupt:
+        sys.exit("Stopped.")
+    except FileNotFoundError:
+        sys.exit("Check the sketch path and start ./whiteboard --stage first.")
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        sys.exit(str(e))

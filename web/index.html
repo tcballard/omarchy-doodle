@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#14161f">
+<title>Whiteboard · Omarchy</title>
+<link rel="stylesheet" href="/app.css">
+<body>
+<header>
+  <svg class="brand" viewBox="0 0 36 30" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M3 21 13 6 10 24 25 6 21 24 33 10"/></svg>
+  <strong>Whiteboard</strong><i></i>
+  <button id="name">Untitled</button>
+  <span class="space"></span>
+  <button id="ask" title="Ask agent (D)" aria-label="Ask agent" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m9-1h7M13 9l5-5 2 2-5 5-3 1Z"/></svg><span>Ask agent</span></button>
+  <button id="link"><span id="lamp"></span><span id="status" role="status">Connecting</span></button>
+  <i></i>
+  <button id="export" data-icon="save" aria-label="Export"><span>Export</span></button>
+  <button id="present" data-icon="expand" aria-label="Present"></button>
+  <button id="more" data-icon="more" aria-label="More"></button>
+</header>
+<main>
+  <div id="page">
+    <img id="picture" alt="" hidden>
+    <canvas id="ink" width="1600" height="1000" aria-label="Whiteboard drawing surface"></canvas>
+    <div id="agentTip" hidden><svg viewBox="0 0 22 24" width="22" height="24"><path d="M1 1 7 22 11 13 21 10Z" fill="currentColor" stroke="#13151e" stroke-width="1.4" stroke-linejoin="round"/></svg><span>Agent</span></div>
+    <div id="beam" hidden></div>
+  </div>
+</main>
+<footer>
+  <div class="pad edit"><button id="undo" aria-label="Undo" data-icon="undo"></button><button id="redo" aria-label="Redo" data-icon="redo"></button></div>
+  <div class="pad edit" id="tray"><div id="pens"></div><i></i><div id="colors"></div><i></i><button id="width" aria-label="Stroke width"><b></b></button></div>
+  <div class="pad"><button id="fit" aria-label="Zoom and fit"><span>100%</span></button><button id="reset" aria-label="Fit board" data-icon="fit"></button></div>
+</footer>
+<div id="notice" role="status" hidden></div>
+<dialog id="askBox">
+  <form id="request">
+    <div class="row"><h2>Ask agent</h2><span class="space"></span><button type="button" id="dismiss" aria-label="Close request">×</button></div>
+    <textarea id="description" required maxlength="1200" rows="3" aria-label="Drawing request" placeholder="Draw a sailboat crossing a moonlit bay…"></textarea>
+    <div class="row options">
+      <select id="mode" aria-label="Drawing mode" hidden>
+        <option value="add">Add to sketch</option>
+        <option value="replace">Replace ink</option>
+      </select>
+      <span class="space"></span>
+      <label for="speed">Draw in</label>
+      <select id="speed"><option value="5">5s</option><option value="10" selected>10s</option><option value="15">15s</option><option value="30">30s</option></select>
+    </div>
+    <p id="privacy"></p>
+    <div class="row" id="hands"><input id="autoDraw" type="checkbox"><label for="autoDraw">Draw automatically after dictation</label></div>
+    <div id="micStatus" role="status"></div>
+    <div class="row" id="actions">
+      <button type="button" id="record"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M9 22h6"/></svg><span>Dictate</span></button>
+      <button class="primary" id="go">Draw</button>
+    </div>
+  </form>
+</dialog>
+<div id="busy" hidden><span role="status"></span><button id="stop">Stop</button></div>
+<dialog id="menu"><div id="panel"></div></dialog>
+<dialog id="gate">
+  <form id="connect">
+    <h2>Omarchy Whiteboard</h2>
+    <p id="help">Connecting to the XPS…</p>
+    <div id="key" hidden><input type="text" id="code" inputmode="numeric" autocomplete="off" placeholder="0000 0000" aria-label="Pairing code" required maxlength="9" pattern="[0-9]{4} ?[0-9]{4}"><button class="primary">Pair device</button></div>
+  </form>
+</dialog>
+<input id="file" type="file" hidden accept="image/png,image/jpeg,image/webp">
+<script src="/ink.js"></script><script src="/app.js"></script><script src="/ask.js"></script>
+</body>
+</html>

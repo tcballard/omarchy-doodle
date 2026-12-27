@@ -1,0 +1,624 @@
+#!/usr/bin/env python3
+"""Omarchy Whiteboard 0.0.1. One authoritative board per host process."""
+
+import argparse
+import asyncio
+import fcntl
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import signal
+import ssl
+import subprocess
+import sys
+import time
+import webbrowser
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "vendor"))
+from websockets.asyncio.server import serve
+from websockets.exceptions import ConnectionClosed
+
+NOW = time.monotonic
+HOST = "127.0.0.1"
+PRIVATE = [
+    ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+]
+W, H = 1600, 1000
+ASSETS = {
+    "/": ("index.html", "text/html"),
+    "/ink.js": ("ink.js", "text/javascript"),
+    "/ask.js": ("ask.js", "text/javascript"),
+    "/mic.js": ("mic.js", "text/javascript"),
+    "/app.js": ("app.js", "text/javascript"),
+    "/app.css": ("app.css", "text/css"),
+}
+CSP = (
+    "default-src 'none'; worker-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "img-src data: blob:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+)
+
+
+def tls(ip, folder):
+    folder.mkdir(mode=0o700, exist_ok=True)
+    key, cert = folder / "key.pem", folder / "host.pem"
+    if not key.exists() and not cert.exists():
+        subprocess.run(
+            [
+                "openssl",
+                "req",
+                "-new",
+                "-x509",
+                "-nodes",
+                "-newkey",
+                "ec",
+                "-pkeyopt",
+                "ec_paramgen_curve:P-256",
+                "-days",
+                "90",
+                "-subj",
+                "/CN=Whiteboard",
+                "-addext",
+                f"subjectAltName=IP:{ip}",
+                "-addext",
+                "basicConstraints=critical,CA:FALSE",
+                "-addext",
+                "extendedKeyUsage=serverAuth",
+                "-keyout",
+                key,
+                "-out",
+                cert,
+            ],
+            check=True,
+        )
+    if key.is_symlink() or key.stat().st_mode & 0o077:
+        raise SystemExit("Check private key permissions")
+    subprocess.run(
+        ["openssl", "x509", "-in", cert, "-checkend", "0", "-noout"], check=True
+    )
+    print("Tablet certificate", cert)
+    subprocess.run(
+        ["openssl", "x509", "-in", cert, "-noout", "-fingerprint", "-sha256"],
+        check=True,
+    )
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_3
+    context.load_cert_chain(cert, key)
+    return context
+
+
+def encode(data):
+    return json.dumps(data, separators=(",", ":"), allow_nan=False)
+
+
+def save(path, raw):
+    tmp = path.with_suffix(".tmp")
+    with tmp.open("w") as f:
+        f.write(raw)
+        f.flush()
+        os.fsync(f)
+    os.replace(tmp, path)
+
+
+def points(p):
+    return (
+        isinstance(p, list)
+        and 0 < len(p) <= 256
+        and len(p) % 2 == 0
+        and all(
+            type(n) is int and 0 <= n <= (W if i % 2 == 0 else H)
+            for i, n in enumerate(p)
+        )
+    )
+
+
+def check(test):
+    if not test:
+        raise ValueError
+
+
+class Board:
+    def __init__(self, path):
+        self.path = path
+        self.doc = {
+            "format": 1,
+            "name": "Untitled",
+            "paper": "night",
+            "image": "",
+            "items": [],
+            "index": 0,
+        }
+        if path.exists():
+            self.doc = json.loads(path.read_text())
+            check(
+                self.doc["format"] == 1
+                and 0 <= self.doc["index"] <= len(self.doc["items"])
+            )
+        self.master = secrets.token_urlsafe(32)
+        self.agent_key = None
+        self.assistant = None
+        self.peers = {}
+        self.active = {}
+        self.grants = {}
+        self.pending = {}
+        self.code = ""
+        self.until = 0
+        self.tries = 0
+        self.lan = None
+        self.serial = 0
+        self.dirty = asyncio.Event()
+        self.saving = None
+        self.failed = False
+        self.ids = {s["id"] for s in self.doc["items"]}
+        self.size = sum(len(s.get("p", [])) for s in self.doc["items"])
+
+    def send(self, c, data):
+        if c is self.assistant or c not in self.peers:
+            return
+        q = c.out
+        raw = encode(data)
+        if q.full() or c.buffered + len(raw) > 32_000_000:
+            c.transport.abort()
+            return
+        c.buffered += len(raw)
+        q.put_nowait(raw)
+
+    async def writer(self, c):
+        while True:
+            raw = await c.out.get()
+            await c.send(raw)
+            c.buffered -= len(raw)
+
+    def emit(self, data, hosts=False):
+        for c, role in self.peers.items():
+            if role == "host" or (not hosts and role in ("draw", "view")):
+                self.send(c, data)
+
+    def status(self):
+        devices = [
+            dict(
+                id=g["id"], role=g["role"], online=any(c.token == t for c in self.peers)
+            )
+            for t, g in self.grants.items()
+        ]
+        self.emit(
+            dict(
+                op="devices",
+                url=self.lan or "",
+                devices=devices,
+                code=self.code,
+                seconds=max(0, int(self.until - NOW())),
+                pending=list(self.pending),
+            ),
+            True,
+        )
+
+    def changed(self, event):
+        self.serial += 1
+        self.dirty.set()
+        self.emit(dict(event, rev=self.serial))
+
+    async def persist(self):
+        while True:
+            await self.dirty.wait()
+            await asyncio.sleep(0.09)
+            self.dirty.clear()
+            rev = self.serial
+            try:
+                self.saving = asyncio.create_task(
+                    asyncio.to_thread(save, self.path, encode(self.doc))
+                )
+                await asyncio.shield(self.saving)
+            except OSError:
+                self.failed = True
+                self.emit(
+                    dict(op="error", message="XPS could not save. Export a copy now.")
+                )
+                self.dirty.set()
+                await asyncio.sleep(2)
+            else:
+                self.failed = False
+                self.emit(dict(op="saved", rev=rev))
+
+    def welcome(self, c, role):
+        self.peers[c] = role
+        self.send(
+            c,
+            dict(
+                op="ready",
+                role=role,
+                assistant=bool(role == "host" and self.assistant),
+                mic=bool(role == "host" and self.assistant and self.assistant.mic),
+                token=c.token if role != "host" else "",
+                doc=self.doc,
+                rev=self.serial,
+                active=list(self.active.values()),
+                failed=self.failed,
+            ),
+        )
+        self.status()
+
+    def cancel(self, c):
+        s = self.active.pop(c, None)
+        if s:
+            self.emit(dict(op="cancel", id=s["id"]))
+
+    def deny(self, c):
+        self.cancel(c)
+        self.peers[c] = "denied"
+        asyncio.create_task(c.close(4003, "Access ended"))
+
+    def manage(self, d):
+        action = d["op"]
+        if action == "invite":
+            check(self.lan)
+            self.code = f"{secrets.randbelow(10**8):08d}"
+            self.until = NOW() + 90
+            self.tries = 0
+        elif action in ("approve", "reject"):
+            key = d["id"]
+            c, until = self.pending.pop(key)
+            if action == "reject" or until < NOW():
+                self.deny(c)
+            else:
+                role = d["role"]
+                check(role in ("draw", "view") and len(self.grants) < 8)
+                c.token = secrets.token_urlsafe(32)
+                self.grants[c.token] = dict(role=role, id=key, expires=NOW() + 8 * 3600)
+                self.welcome(c, role)
+        elif action in ("revoke", "stop"):
+            if action == "stop":
+                self.code = ""
+                self.lan = None
+                self.remote.close(code=4003, reason="Sharing stopped")
+                self.pending.clear()
+            for t, g in list(self.grants.items()):
+                if action == "stop" or g["id"] == d["id"]:
+                    del self.grants[t]
+                    for c in list(self.peers):
+                        if c.token == t:
+                            self.deny(c)
+        self.status()
+
+    async def expire(self):
+        while True:
+            await asyncio.sleep(1)
+            if self.code and NOW() >= self.until:
+                self.code = ""
+                self.status()
+            for k, (c, until) in list(self.pending.items()):
+                if NOW() >= until:
+                    del self.pending[k]
+                    self.deny(c)
+                    self.status()
+            for g in list(self.grants.values()):
+                if NOW() >= g["expires"]:
+                    self.manage(dict(op="revoke", id=g["id"]))
+
+    def commit(self, s):
+        doc = self.doc
+        tail = doc["items"][doc["index"] :]
+        for item in tail:
+            self.size -= len(item.get("p", []))
+        doc["items"][doc["index"] :] = [s]
+        self.size += len(s.get("p", []))
+        self.ids.add(s["id"])
+        doc["index"] += 1
+        self.changed(dict(op="end" if s["tool"] != "clear" else "clear", id=s["id"]))
+
+    def command(self, c, d):
+        op = d["op"]
+        role = self.peers[c]
+        host = role == "host"
+        if role == "new":
+            check(op == "join")
+            token = d.get("token", "")
+            if (
+                c.local
+                and self.agent_key
+                and secrets.compare_digest(token, self.agent_key)
+            ):
+                check(
+                    not any(
+                        getattr(peer, "agent", False)
+                        for peer in self.peers
+                        if peer != c
+                    )
+                )
+                c.agent = True
+                self.welcome(c, "draw")
+            elif c.local:
+                check(secrets.compare_digest(token, self.master))
+                self.welcome(c, "host")
+            elif (
+                self.lan
+                and token
+                and token in self.grants
+                and self.grants[token]["expires"] > NOW()
+            ):
+                c.token = token
+                for old in list(self.peers):
+                    if old != c and old.token == token:
+                        self.deny(old)
+                self.welcome(c, self.grants[token]["role"])
+            elif not token and self.lan:
+                check(self.code and NOW() < self.until and self.tries < 6)
+                self.tries += 1
+                check(secrets.compare_digest(d["code"], self.code))
+                self.code = ""
+                key = secrets.token_hex(3).upper()
+                self.pending[key] = (c, NOW() + 90)
+                self.peers[c] = "pending"
+                self.send(c, dict(op="pending", id=key))
+                self.status()
+            else:
+                self.deny(c)
+            return
+        if role not in ("host", "draw"):
+            self.send(c, dict(op="error", message="View only"))
+            return
+        if op in ("ask", "dictate", "interrupt", "identify"):
+            check(host and self.assistant and c.local)
+            self.assistant.handle(c, d)
+            return
+        if c.agent:
+            check(op in ("start", "move", "end", "cancel", "clear"))
+            if op == "clear":
+                check(not self.active and d.get("rev") == self.serial)
+        doc = self.doc
+        if op in ("invite", "approve", "reject", "revoke", "stop"):
+            check(host)
+            self.manage(d)
+        elif op in ("paper", "image", "name"):
+            value = d["value"]
+            check(type(value) is str)
+            if op == "paper":
+                check(value in ("night", "day"))
+            elif op == "name":
+                check(host and 0 < len(value) <= 40 and value.isprintable())
+            else:
+                check(
+                    host
+                    and (
+                        not value
+                        or re.fullmatch(
+                            r"data:image/(png|jpeg);base64,[A-Za-z0-9+/=]+", value
+                        )
+                    )
+                )
+            doc[op] = value
+            self.changed(dict(op=op, value=value))
+        elif op == "laser":
+            check(points(d["p"]) and len(d["p"]) == 2)
+            self.emit(dict(op=op, p=d["p"]))
+        elif op == "start":
+            i = d["id"]
+            check(
+                re.fullmatch("[a-f0-9]{24}", i)
+                and i not in self.ids
+                and c not in self.active
+                and not any(s["id"] == i for s in self.active.values())
+            )
+            check(
+                d["tool"] in ("pen", "marker", "fine", "eraser")
+                and type(d["color"]) is int
+                and 0 <= d["color"] < 6
+                and type(d["width"]) is int
+                and 1 <= d["width"] <= 96
+                and points(d["p"])
+            )
+            if self.size >= 2_000_000 or len(self.ids) >= 15000:
+                self.send(
+                    c,
+                    dict(
+                        op="error",
+                        message="Board full. Export and start a new document.",
+                    ),
+                )
+                return
+            s = {k: d[k] for k in ("id", "tool", "color", "width", "p")}
+            if c.agent:
+                s["agent"] = True
+            self.active[c] = s
+            self.emit(dict(op=op, s=s))
+        elif op in ("move", "end", "cancel"):
+            s = self.active[c]
+            check(d["id"] == s["id"] and d["at"] == len(s["p"]))
+            if op == "cancel":
+                self.cancel(c)
+            elif op == "move":
+                check(points(d["p"]) and len(s["p"]) < 40000)
+                self.emit(dict(op=op, id=s["id"], p=d["p"]))
+                s["p"].extend(d["p"])
+            else:
+                del self.active[c]
+                self.commit(s)
+        elif op in ("undo", "redo"):
+            n = doc["index"] + (-1 if op == "undo" else 1)
+            if 0 <= n <= len(doc["items"]):
+                doc["index"] = n
+                self.changed(dict(op="index", value=n))
+        elif op == "clear":
+            check(len(self.ids) < 15000)
+            self.commit(dict(tool="clear", id=secrets.token_hex(12)))
+        else:
+            raise ValueError
+
+    async def session(self, c, local):
+        c.local = local
+        c.agent = False
+        c.token = ""
+        c.out = asyncio.Queue(512)
+        c.buffered = 0
+        self.peers[c] = "new"
+        task = asyncio.create_task(self.writer(c))
+        try:
+            while True:
+                raw = await asyncio.wait_for(
+                    c.recv(), 10 if self.peers[c] == "new" else None
+                )
+                try:
+                    check(isinstance(raw, str))
+                    self.command(c, json.loads(raw))
+                except (ValueError, TypeError, KeyError, RecursionError):
+                    if self.peers[c] == "new":
+                        self.deny(c)
+                        break
+                    self.cancel(c)
+                    self.send(
+                        c, dict(op="error", message="Change rejected. Check the board.")
+                    )
+        except (ConnectionClosed, TimeoutError):
+            pass
+        finally:
+            if self.assistant and self.assistant.owner == c:
+                self.assistant.job.cancel()
+                await asyncio.gather(self.assistant.job, return_exceptions=True)
+            self.peers.pop(c, None)
+            self.cancel(c)
+            self.pending = {k: v for k, v in self.pending.items() if v[0] != c}
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            self.status()
+
+    async def listen(self, ip, port, ctx=None):
+        addr = f"{ip}:{port}"
+        origin = ("https" if ctx else "http") + "://" + addr
+
+        def route(c, r):
+            if r.headers.get_all("Host") != [addr]:
+                return c.respond(403, "Forbidden")
+            if r.path == "/sync" and r.headers.get_all("Origin") == [origin]:
+                return None
+            if r.path not in ASSETS:
+                return c.respond(404, "Not found")
+            file, mime = ASSETS[r.path]
+            res = c.respond(200, (ROOT / "web" / file).read_text())
+            del res.headers["Content-Type"]
+            res.headers["Content-Type"] = mime + "; charset=utf-8"
+            res.headers["Cache-Control"] = "no-store"
+            res.headers["Content-Security-Policy"] = CSP
+            res.headers["Referrer-Policy"] = "no-referrer"
+            res.headers["X-Content-Type-Options"] = "nosniff"
+            return res
+
+        return await serve(
+            lambda c: self.session(c, ctx is None),
+            ip,
+            port,
+            ssl=ctx,
+            process_request=route,
+            max_size=16384 if ctx else 6_000_000,
+            compression=None,
+            server_header=None,
+            ping_interval=5,
+            ping_timeout=10,
+            close_timeout=1,
+            open_timeout=5,
+        )
+
+
+async def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument(
+        "--data", type=Path, default=Path.home() / ".local/share/omarchy-whiteboard"
+    )
+    p.add_argument("--port", type=int, default=8770)
+    p.add_argument("--open", action="store_true")
+    p.add_argument(
+        "--stage",
+        action="store_true",
+        help="Separate blank rehearsal board and local drawing client access",
+    )
+    p.add_argument(
+        "--agent",
+        action="store_true",
+        help="Opt in to host-only drawing requests using the Omarchy default agent",
+    )
+    p.add_argument(
+        "--whisper-model",
+        type=Path,
+        default=os.getenv("WHITEBOARD_WHISPER_MODEL"),
+        help="Optional whisper.cpp model on the XPS",
+    )
+    group = p.add_mutually_exclusive_group()
+    group.add_argument("--share", metavar="PRIVATE_IPV4")
+    group.add_argument("--simulate", action="store_true", help="TLS over loopback only")
+    a = p.parse_args()
+    if not 1 <= a.port <= 65535:
+        p.error("Invalid host port")
+    os.umask(0o077)
+    a.data.mkdir(mode=0o700, parents=True, exist_ok=True)
+    lock = (a.data / "lock").open("a")
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    import tempfile
+
+    stage = tempfile.TemporaryDirectory(dir=a.data) if a.stage else None
+    b = Board((Path(stage.name) if stage else a.data) / "board.json")
+    keyfile = a.data / "stage-session.json"
+    if stage:
+        b.agent_key = secrets.token_urlsafe(32)
+        b.doc["name"] = "Flight plan"
+    if a.agent:
+        import sketch, runpy
+
+        b.assistant = sketch.Assistant(
+            b, a.whisper_model, runpy.run_path(str(ROOT / "draw"))["events"]
+        )
+        if stage:
+            b.doc["name"] = "Untitled"
+        print(
+            "Ask agent enabled on XPS. Local voice",
+            "ready" if b.assistant.mic else "off",
+        )
+    ip = "127.0.0.2" if a.simulate else a.share
+    if (
+        ip
+        and not a.simulate
+        and not any(ipaddress.ip_address(ip) in net for net in PRIVATE)
+    ):
+        p.error("Choose a specific private IPv4 address")
+    stop = asyncio.Event()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        asyncio.get_running_loop().add_signal_handler(sig, stop.set)
+    async with await b.listen(HOST, a.port):
+        if ip:
+            ctx = tls(ip, a.data / ip)
+            b.remote = await b.listen(ip, 8771, ctx)
+            b.lan = f"https://{ip}:8771"
+            print("Tablet", b.lan)
+        url = f"http://{HOST}:{a.port}/#" + b.master
+        if stage:
+            save(keyfile, encode(dict(port=a.port, key=b.agent_key)))
+            print(
+                "Rehearsal only. Run ./draw in a second terminal. Export before stopping."
+            )
+        print("Private host", url, flush=True)
+        if a.open:
+            webbrowser.open(url)
+        saver = asyncio.create_task(b.persist())
+        timer = asyncio.create_task(b.expire())
+        await stop.wait()
+        if stage:
+            keyfile.unlink(missing_ok=True)
+        if b.lan:
+            b.manage(dict(op="stop"))
+            await b.remote.wait_closed()
+        timer.cancel()
+        if b.dirty.is_set():
+            await asyncio.sleep(0.15)
+        saver.cancel()
+        await asyncio.gather(timer, saver, return_exceptions=True)
+    if b.saving:
+        await asyncio.gather(b.saving, return_exceptions=True)
+    if stage:
+        stage.cleanup()
+    else:
+        save(b.path, encode(b.doc))
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

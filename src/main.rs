@@ -1,36 +1,21 @@
-use omarchy_app_starter::Counter;
-use std::ffi::{c_char, c_void, CString};
+// Optional Linux launcher. The source checkout is also directly runnable.
+use std::env;
+use std::os::unix::process::CommandExt;
+use std::path::Path;
+use std::process::Command;
 
-extern "C" {
-    fn run_window(
-        app_id: *const c_char,
-        title: *const c_char,
-        state: *mut c_void,
-        increment: extern "C" fn(*mut c_void) -> u32,
-        smoke_test: bool,
-    ) -> i32;
-}
-
-extern "C" fn increment(state: *mut c_void) -> u32 {
-    // SAFETY: run_window invokes callbacks synchronously on its UI thread and
-    // does not retain this pointer after the event loop returns.
-    unsafe { (*state.cast::<Counter>()).increment() }
-}
+const APP_ID: &str = "io.github.tcballard.omarchy_whiteboard";
 
 fn main() {
-    let app_id = CString::new("io.github.tcballard.app_starter").expect("static application ID");
-    let title = CString::new("Omarchy App Starter").expect("static title");
-    let smoke_test = std::env::args().any(|a| a == "--smoke-test");
-    let mut state = Counter::default();
-    // SAFETY: both C strings and state remain alive for the entire event loop.
-    let code = unsafe {
-        run_window(
-            app_id.as_ptr(),
-            title.as_ptr(),
-            (&mut state as *mut Counter).cast(),
-            increment,
-            smoke_test,
-        )
-    };
-    std::process::exit(code);
+    let mut args = env::args_os().skip(1).peekable();
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("whiteboard");
+    let mut host = Command::new(script);
+    if args.peek().is_some_and(|a| a == "--smoke-test") {
+        host.arg("--help");
+    } else {
+        host.arg("--open").args(args);
+    }
+    let error = host.exec();
+    eprintln!("{APP_ID}: cannot start the Whiteboard host: {error}");
+    std::process::exit(1);
 }

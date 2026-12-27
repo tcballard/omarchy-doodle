@@ -1,9 +1,7 @@
 # Architecture
 
-Rust owns application state in src/lib.rs. The binary passes one state pointer and a callback into a small Qt Widgets bridge in ui/window.cpp. The callback is invoked synchronously on the UI thread; Qt retains neither pointer after its event loop returns. C++ exceptions are caught before crossing the C ABI. The saturating state operation does not panic.
+The XPS owns a single 1600 × 1000 document. The Python host in `whiteboard` serialises mutations, persists committed ink and enforces capabilities. The browser renders local input immediately. Static UI files and the pure Python WebSocket implementation ship in the checkout. The optional Rust launcher in `src/main.rs` starts the same host from its original checkout. The tablet needs only the `tablet` launcher, the host's public certificate and system prerequisites.
 
-Qt parent ownership releases widgets before QApplication is destroyed. Rust state and C strings remain alive for the complete event loop. There are no worker threads, network access or persistent settings yet.
+The loopback host link grants control. The separate TLS listener admits tablet clients through expiring codes and a host approval step. Only the local host can ask for generated drawings. The temporary stage grants a separate local pen access to draw. Credentials stay outside the repository.
 
-The application ID matches the Wayland desktop identity, desktop entry basename and icon basename. Qt follows the desktop's configured Qt platform theme; automatic live Omarchy theme reload is not promised. The starter does not depend on shell-only qs.Commons imports.
-
-The Qt bridge has no Rust crate dependencies. Cargo.lock locks the local package; rust-toolchain.toml records the compiler. Qt is dynamically linked from the build host. Native CI compiles the bridge, runs pure state tests and exercises an offscreen button click. On-device focus, scaling and theme behaviour still require live acceptance.
+The microphone sends short PCM samples to the XPS for optional local transcription. The selected agent receives a visual request after submission. Its output must pass the bounded grammar in `sketch.py` and match the board revision before replay. The agent never receives a Whiteboard session key from the prompt. External agent permissions and data policies depend on the user's installed CLI. See [ASK.md](ASK.md).

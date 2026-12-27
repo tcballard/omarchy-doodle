@@ -1,23 +1,7 @@
-# Build and run
+# Development
 
-Requires Rust 1.85.0 (rustup), a C++17 compiler, binutils, pkg-config and Qt 6 Widgets development files. On Arch/Omarchy these are provided by the normal rustup/base-devel/pkgconf/qt6-base packages; install dependencies using your normal package management workflow. The template does not install system dependencies itself.
+Use Python 3.11+ and Make for the host. The portable suite also needs Node.js 22+ and Git. Run `./tests/run` from a checkout. See [TESTS.md](../TESTS.md) for browser prerequisites. Run `make test`, `python3 tests/agent.py` and `make test-ask` in sequence.
 
-```bash
-cargo test --locked --no-default-features
-cargo build --locked --release
-./target/release/omarchy-app-starter
-```
+The optional Rust 1.85 checkout launcher uses no third-party crates. Run `cargo fmt --check`, `cargo test --locked --no-default-features`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo build --locked --release` and `target/release/omarchy-whiteboard --smoke-test`. It executes the Python host in the build checkout. Rebuild after moving the source folder. The desktop entry is for development. No system install is required.
 
-The default GUI feature compiles the small Qt bridge; the no-default-features test command exercises only the pure Rust core. Cross-compilation is deliberately refused until a target Qt toolchain is configured.
-
-For a headless startup and callback smoke test:
-
-```bash
-QT_QPA_PLATFORM=offscreen timeout 15s ./target/release/omarchy-app-starter --smoke-test
-```
-
-Desktop integration files are under packaging, with matching application ID io.github.tcballard.app_starter. When building a real Arch package, install the binary into /usr/bin, the desktop entry into /usr/share/applications and the SVG into /usr/share/icons/hicolor/scalable/apps, all under pkgdir. Do not copy directly into live /usr during builds.
-
-Development runs do not install files or create application data. Remove the checkout to remove the starter. A later package should use pacman removal and leave user data intact; document that path when the package exists.
-
-Live acceptance remains: Wayland identity, keyboard and mouse behaviour, focus/close, 100%/150%/200% scaling, theme appearance and multi-monitor movement. The bundled icon is original placeholder artwork, not a final app icon.
+For hardware acceptance record actual Omarchy and Orchard versions, browser and agent versions, Wi-Fi path, live drawing and voice results. Keep private host links and pairing material out of logs. See [README.md](../README.md) for startup and removal.
