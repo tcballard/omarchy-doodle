@@ -1,10 +1,10 @@
 {
-  "status": "partial",
+  "status": "passed",
   "input_commit": "5bc9e54bfd7abf83c227c5e48e9655e3a38d3112",
   "date": "2026-12-27",
   "platform": "Dell XPS, Omarchy Linux x86_64, Chromium 159.0.8154.58",
   "omarchy_version": "dev (5b88ba0877)",
-  "scope": "Doodle 0.1.0 desktop source candidate",
+  "scope": "Doodle 0.1.0 desktop source",
   "commands": [
     "./tests/run",
     "desktop-file-validate packaging/*.desktop",
@@ -40,10 +40,11 @@
     "Simulated CLIs passed routing for Gemini, Claude, Codex, DeepSeek, Grok and Fluence with and without speech. Cancellation, invalid responses and manual edit protection passed.",
     "Live default Gemini via agy 1.5.32 produced 20 confirmed strokes on ed979af. PNG and SVG export and manual undo passed. The only subsequent runtime change was the D shortcut fix.",
     "The rehearsal pen confirmed 114 strokes in 14.98 seconds and protected manual edits. For 30 strokes between two local browser windows, median pointer-to-pixel time was 33.4 ms and p95 was 34.8 ms. Screenshot checks covered 115 strokes, undo, presentation and light paper.",
-    "The recording test captured 114 client strokes, a manual stroke and undo. All 570 frames of the 19-second 1440 × 1080 H.264 video decoded without errors."
+    "The recording test captured 114 client strokes, a manual stroke and undo. All 570 frames of the 19-second 1440 × 1080 H.264 video decoded without errors.",
+    "The maintainer confirmed that Doodle installed and ran successfully on a second Omarchy installation on a MacBook Pro M1."
   ],
   "limitations": [
-    "The second Omarchy installation check in RELEASE.md remains open. The fresh desktop profile ran on the same XPS.",
+    "The MacBook check was reported by the maintainer. The exact revision and individual test results on that machine were not recorded.",
     "The owner reported testing the physical XPS microphone. The automated candidate run used Flite audio with a local FFmpeg adapter because the installed FFmpeg lacks the flite filter.",
     "Only Gemini was tested live. The other provider checks used simulated CLIs. The local runs did not exercise hosted CI or the release workflow."
   ]

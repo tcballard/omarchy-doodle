@@ -4,7 +4,7 @@
 
 <p align="center"><a href="https://github.com/tcballard/omarchy-badges"><img alt="Built for Omarchy: App" height="20" src="https://raw.githubusercontent.com/tcballard/omarchy-badges/75975e5b5bf75e7ede3764bcd2950046f7abfe2c/badges/v1/omarchy-app.svg"></a></p>
 
-**v0.1.0 candidate** · [Desktop setup](#start-on-an-omarchy-desktop) · [Voice and agent drawing](ASK.md) · [Verification](TESTS.md)
+**v0.1.0** · [Desktop setup](#start-on-an-omarchy-desktop) · [Voice and agent drawing](ASK.md) · [Verification](TESTS.md)
 
 ## Start on an Omarchy desktop
 
