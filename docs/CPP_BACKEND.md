@@ -55,6 +55,21 @@ Measured on the same x86_64 Omarchy desktop with `bench/benchmark.py` running id
 | Large board loaded memory (`VmRSS` / `Pss`) | 50.58 / 39.08 MB | 7.28 / 3.21 MB | **12.2× lower PSS** |
 | Large board peak memory (`VmHWM`) | 57.58 MB | 14.57 MB | **3.95× lower peak** |
 
+### Native Qt Quick UI vs Chromium (`doodle-ui` vs `doodle-host` + Chromium)
+
+`build/doodle-ui` embeds `doodle_core` (board, HTTP/WS loopback stage server, and streaming assistant) directly inside a native Qt Quick (`QQuickPaintedItem`) window, eliminating Chromium completely:
+
+| Metric | `doodle-host` + Chromium | Native Qt Quick `doodle-ui` | Change |
+| --- | ---: | ---: | --- |
+| Process count | 14 (1 host + 13 Chromium) | **1** | **14× fewer processes** |
+| Total PSS memory | 350.2 MB | **71.7 MB** | **4.9× lower PSS (-278.5 MB)** |
+| Total Private Dirty RAM | 166.5 MB | **31.3 MB** | **5.3× lower private RAM** |
+| Cold window startup (offscreen) | ~500–1500+ ms | **~294 ms** | **Fast single-process launch** |
+
+### Incremental Agent Stroke Streaming
+
+In `cpp/src/assistant.cpp`, `StreamingCommandParser` reads agent `stdout` incrementally as tokens arrive (`agy`, `opencode`/`deepseek`/`fluence`, `claude`, `pi`, `grok`, custom adapters), compiles each completed command string as soon as its closing quote arrives, and feeds strokes directly into the live board animation queue while the model is still generating. Verified in `tests/differential.py` with a simulated 2.6 s streaming CLI: **time-to-first-stroke = 25 ms** (vs waiting 2,619 ms for process exit). Batch-only CLIs (`codex -o drawing.json`) continue to work transparently.
+
 > **Honest notes on regressions and bottlenecks:**
 > - Empty-board `join` → `ready` measured 0.47 ms on C++ vs 0.20 ms on Python (a 0.27 ms difference, well below a single display frame).
 > - Large-board persistence (95.4 ms vs 98.3 ms) is intentionally dominated by the 90 ms debounce window and synchronous `fsync()` durability contract.

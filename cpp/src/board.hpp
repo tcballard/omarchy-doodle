@@ -90,6 +90,7 @@ public:
     void send(uint64_t peer_id, const Json& data);
     void send_raw(uint64_t peer_id, std::string raw);
     void emit(const Json& data, bool hosts_only = false);
+    void broadcast(const Json& data, bool hosts_only = false) { emit(data, hosts_only); }
     void emit_raw(const std::string& raw, bool hosts_only = false);
     void changed(Json event);
     void welcome(uint64_t peer_id, const std::string& role);

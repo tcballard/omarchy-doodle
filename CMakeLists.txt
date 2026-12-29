@@ -8,6 +8,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(DOODLE_ENABLE_SANITIZERS "Enable ASan + UBSan for debug/test builds" OFF)
 option(DOODLE_BUILD_TESTS "Build C++ unit, differential, and stress tests" ON)
+option(DOODLE_BUILD_QT_UI "Build native Qt Quick UI (no Chromium) when Qt6 is available" ON)
 option(DOODLE_STATIC_LIBSTDCPP "Statically link libstdc++ and libgcc for portable ARM64/desktop binaries" OFF)
 
 find_package(Threads REQUIRED)
@@ -58,3 +59,29 @@ if(DOODLE_BUILD_TESTS)
 endif()
 
 install(TARGETS doodle-host doodle-draw RUNTIME DESTINATION bin)
+
+if(DOODLE_BUILD_QT_UI)
+    find_package(Qt6 QUIET COMPONENTS Core Gui Qml Quick QuickControls2)
+    if(Qt6_FOUND)
+        set(CMAKE_AUTOMOC ON)
+        set(CMAKE_AUTORCC ON)
+        add_executable(doodle-ui
+            cpp/ui/main_ui.cpp
+            cpp/ui/theme_qt.cpp
+            cpp/ui/doodle_bridge.cpp
+            cpp/ui/board_canvas.cpp
+            cpp/ui/resources.qrc
+        )
+        target_link_libraries(doodle-ui PRIVATE
+            doodle_core
+            Qt6::Core
+            Qt6::Gui
+            Qt6::Qml
+            Qt6::Quick
+            Qt6::QuickControls2
+        )
+        install(TARGETS doodle-ui RUNTIME DESTINATION bin)
+    else()
+        message(STATUS "Qt6Quick not found; skipping native doodle-ui target")
+    endif()
+endif()

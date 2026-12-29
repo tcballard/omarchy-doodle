@@ -186,12 +186,28 @@ with wave.open(sys.argv[sys.argv.index('-f') + 1]) as f:
 pathlib.Path('words.txt').write_text('Draw a blue circle')
 """
         )
-        for name in ("omarchy-default-agent", "codex", "agy", "whisper-cli"):
+        (fake_bin / "claude").write_text(
+            """#!/usr/bin/env python3
+import sys, time
+_ = sys.stdin.read()
+sys.stdout.write('{"commands":[')
+sys.stdout.flush()
+sys.stdout.write('"blue 5 E 400 400 80 80",')
+sys.stdout.flush()
+time.sleep(1.2)
+sys.stdout.write('"rose 5 E 800 400 80 80",')
+sys.stdout.flush()
+time.sleep(1.2)
+sys.stdout.write('"green 5 E 1200 400 80 80"]}\\n')
+sys.stdout.flush()
+"""
+        )
+        for name in ("omarchy-default-agent", "codex", "agy", "claude", "whisper-cli"):
             (fake_bin / name).chmod(0o700)
 
         usage = tmp / "state/omarchy/agents/usage"
         usage.mkdir(parents=True)
-        for name in ("codex", "agy"):
+        for name in ("codex", "agy", "claude"):
             (usage / f"{name}.json").write_text(json.dumps({"id": name, "tierLabel": "Pro"}))
 
         whisper_model = tmp / "whisper.bin"
@@ -368,6 +384,42 @@ pathlib.Path('words.txt').write_text('Draw a blue circle')
                     failed = True
 
             print("PASS C++ agent routing, model discovery, whisper dictation, offline & agent ask")
+
+            # Test incremental streaming TTFS: claude streams 3 strokes over 2.4s,
+            # first stroke MUST arrive on WS long before CLI exits (<0.8s)!
+            t_stream0 = time.perf_counter()
+            await ws.send(
+                json.dumps(
+                    {
+                        "op": "ask",
+                        "backend": "claude",
+                        "pinned": True,
+                        "model": "",
+                        "text": "Draw three circles",
+                        "seconds": 5,
+                        "mode": "replace",
+                        "rev": rev,
+                    }
+                )
+            )
+            first_start_s = None
+            stream_done = False
+            while not stream_done:
+                m = json.loads(await ws.recv())
+                if "rev" in m and m["op"] != "saved":
+                    rev = m["rev"]
+                if m.get("op") == "start" and first_start_s is None:
+                    first_start_s = time.perf_counter() - t_stream0
+                if m.get("op") == "assistant" and m.get("state") == "done":
+                    assert m["count"] == 3, f"Expected 3 streamed strokes, got {m}"
+                    stream_done = True
+            total_stream_s = time.perf_counter() - t_stream0
+            assert first_start_s is not None and first_start_s < 0.8, (
+                f"Expected streamed first stroke <0.8s (before 2.4s CLI exit), got {first_start_s:.2f}s"
+            )
+            print(
+                f"PASS incremental stroke streaming (TTFS={first_start_s*1000:.0f}ms while CLI ran {total_stream_s*1000:.0f}ms)"
+            )
 
             # Test native doodle-draw CLI (--again --ink -) against C++ host
             draw_res = subprocess.run(

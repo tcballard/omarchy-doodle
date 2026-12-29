@@ -4,15 +4,16 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 cd "$ROOT"
 
-command -v chromium >/dev/null 2>&1 || { echo 'Install Chromium first.' >&2; exit 1; }
-
+USE_WEB=0
 AGENT=0
 for arg in "$@"; do
     case "$arg" in
         --desktop) ;;
         --agent) AGENT=1 ;;
+        --web) USE_WEB=1 ;;
         -h|--help)
-            echo "Usage: ./install-local [--agent]"
+            echo "Usage: ./install-local [--agent] [--web]"
+            echo "  Defaults to the native Qt Quick UI (no Chromium) when built; pass --web for Chromium."
             exit 0
             ;;
         *)
@@ -24,6 +25,13 @@ done
 
 if [ ! -x "$ROOT/build/doodle-host" ]; then
     make build
+fi
+
+if [ "$USE_WEB" -eq 0 ] && [ -x "$ROOT/build/doodle-ui" ]; then
+    LAUNCH_CMD="export DOODLE_ROOT='$ROOT'; exec '$ROOT/build/doodle-ui' --windowed --port 8772"
+else
+    command -v chromium >/dev/null 2>&1 || { echo 'Install Chromium first (or build native doodle-ui with Qt6).' >&2; exit 1; }
+    LAUNCH_CMD="exec '$ROOT/whiteboard' --app --windowed --port 8772"
 fi
 
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
@@ -45,7 +53,6 @@ if [ -f "$LAUNCHER" ] && ! grep -q '# Whiteboard launcher' "$LAUNCHER"; then
     exit 1
 fi
 
-HOST_BIN="$ROOT/whiteboard"
 EXTRA=""
 if [ "$AGENT" -eq 1 ]; then
     EXTRA=" --agent"
@@ -54,7 +61,7 @@ fi
 cat > "$LAUNCHER" <<EOF
 #!/bin/sh
 # Whiteboard launcher
-exec '$HOST_BIN' --app --windowed --port 8772$EXTRA "\$@"
+$LAUNCH_CMD$EXTRA "\$@"
 EOF
 chmod 755 "$LAUNCHER"
 

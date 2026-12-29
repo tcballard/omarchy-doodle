@@ -12,7 +12,8 @@ build:
 
 build-arm64:
 	cmake -S . -B build-arm64 $(CMAKE_GEN) -DCMAKE_BUILD_TYPE=Release \
-		-DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-aarch64.cmake -DDOODLE_BUILD_TESTS=OFF
+		-DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-aarch64.cmake \
+		-DDOODLE_BUILD_TESTS=OFF -DDOODLE_BUILD_QT_UI=OFF
 	cmake --build build-arm64
 
 test-cpp: build

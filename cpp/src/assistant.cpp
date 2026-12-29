@@ -168,7 +168,8 @@ std::string run_subprocess(const std::vector<std::string>& args,
                            int timeout_sec,
                            std::string_view stdin_payload,
                            const std::vector<std::pair<std::string, std::string>>& extra_env,
-                           std::atomic<bool>& cancel) {
+                           std::atomic<bool>& cancel,
+                           const std::function<void(std::string_view)>& on_chunk = {}) {
     if (args.empty()) throw std::runtime_error("Empty subprocess args");
     if (cancel.load()) throw SubprocessCancelled("Cancelled");
 
@@ -339,6 +340,7 @@ std::string run_subprocess(const std::vector<std::string>& args,
             ssize_t n = ::read(out_pipe[0], buf, sizeof(buf));
             if (n > 0) {
                 output.append(buf, static_cast<size_t>(n));
+                if (on_chunk) on_chunk(std::string_view(buf, static_cast<size_t>(n)));
             } else if (n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
                 ::close(out_pipe[0]);
                 out_pipe[0] = -1;
@@ -613,12 +615,117 @@ std::string selected_agent(std::atomic<bool>& cancel) {
 
 namespace {
 
+class StreamingCommandParser {
+public:
+    explicit StreamingCommandParser(std::function<void(std::string)> on_cmd)
+        : on_cmd_(std::move(on_cmd)) {}
+
+    void feed(std::string_view chunk) {
+        buf_.append(chunk);
+        advance();
+    }
+
+private:
+    enum class State { FindKey, FindColon, FindBracket, InArray, Done };
+    State state_ = State::FindKey;
+    std::string buf_;
+    size_t pos_ = 0;
+    std::function<void(std::string)> on_cmd_;
+
+    void skip_ws() {
+        while (pos_ < buf_.size() &&
+               (buf_[pos_] == ' ' || buf_[pos_] == '\t' || buf_[pos_] == '\n' || buf_[pos_] == '\r')) {
+            ++pos_;
+        }
+    }
+
+    void advance() {
+        while (pos_ < buf_.size() && state_ != State::Done) {
+            if (state_ == State::FindKey) {
+                size_t found = buf_.find("\"commands\"", pos_);
+                if (found == std::string::npos) {
+                    if (buf_.size() > 16) {
+                        buf_.erase(0, buf_.size() - 16);
+                        pos_ = 0;
+                    }
+                    return;
+                }
+                pos_ = found + 10;
+                state_ = State::FindColon;
+            } else if (state_ == State::FindColon) {
+                skip_ws();
+                if (pos_ >= buf_.size()) return;
+                if (buf_[pos_] == ':') {
+                    ++pos_;
+                    state_ = State::FindBracket;
+                } else {
+                    state_ = State::FindKey;
+                }
+            } else if (state_ == State::FindBracket) {
+                skip_ws();
+                if (pos_ >= buf_.size()) return;
+                if (buf_[pos_] == '[') {
+                    ++pos_;
+                    state_ = State::InArray;
+                } else {
+                    state_ = State::FindKey;
+                }
+            } else if (state_ == State::InArray) {
+                skip_ws();
+                if (pos_ >= buf_.size()) return;
+                char c = buf_[pos_];
+                if (c == ',') {
+                    ++pos_;
+                    continue;
+                }
+                if (c == ']') {
+                    ++pos_;
+                    state_ = State::Done;
+                    return;
+                }
+                if (c != '"') {
+                    state_ = State::Done;
+                    return;
+                }
+                // Scan for complete JSON string literal
+                size_t start = pos_;
+                size_t i = pos_ + 1;
+                bool esc = false;
+                bool complete = false;
+                while (i < buf_.size()) {
+                    char ch = buf_[i++];
+                    if (esc) {
+                        esc = false;
+                    } else if (ch == '\\') {
+                        esc = true;
+                    } else if (ch == '"') {
+                        complete = true;
+                        break;
+                    }
+                }
+                if (!complete) return;
+                std::string raw_str = buf_.substr(start, i - start);
+                pos_ = i;
+                try {
+                    std::string decoded = Json::parse(raw_str).as_string();
+                    if (on_cmd_) on_cmd_(std::move(decoded));
+                } catch (...) {}
+            }
+        }
+        if (pos_ > 4096) {
+            buf_.erase(0, pos_);
+            pos_ = 0;
+        }
+    }
+};
+
 std::string generate_from_cli(const std::string& name,
                               const std::filesystem::path& root,
                               const std::string& prompt,
                               bool has_image,
                               std::string model,
-                              std::atomic<bool>& cancel) {
+                              std::atomic<bool>& cancel,
+                              const std::function<void(std::string)>& on_command = {}) {
     std::string payload = prompt;
     std::vector<std::pair<std::string, std::string>> env;
     std::vector<std::string> args;
@@ -746,7 +853,66 @@ std::string generate_from_cli(const std::string& name,
         args.push_back(model);
     }
 
-    std::string out = run_subprocess(args, root, 150, payload, env, cancel);
+    std::function<void(std::string_view)> on_chunk;
+    std::string ndjson_line_buf;
+    StreamingCommandParser cmd_parser([&](std::string cmd) {
+        if (on_command) on_command(std::move(cmd));
+    });
+
+    if (on_command) {
+        if (name == "opencode" || is_provider(name)) {
+            on_chunk = [&](std::string_view chunk) {
+                ndjson_line_buf.append(chunk);
+                size_t nl = 0;
+                while ((nl = ndjson_line_buf.find('\n')) != std::string::npos) {
+                    std::string line = trim_str(std::string_view(ndjson_line_buf.data(), nl));
+                    ndjson_line_buf.erase(0, nl + 1);
+                    if (line.empty()) continue;
+                    try {
+                        Json ev = Json::parse(line);
+                        if (ev.at("type").as_string() == "text") {
+                            cmd_parser.feed(ev.at("part").at("text").as_string());
+                        }
+                    } catch (...) {}
+                }
+            };
+        } else if (name == "agy") {
+            on_chunk = [&](std::string_view chunk) {
+                ndjson_line_buf.append(chunk);
+                size_t nl = 0;
+                while ((nl = ndjson_line_buf.find('\n')) != std::string::npos) {
+                    std::string line = trim_str(std::string_view(ndjson_line_buf.data(), nl));
+                    ndjson_line_buf.erase(0, nl + 1);
+                    if (line.empty()) continue;
+                    try {
+                        Json ev = Json::parse(line);
+                        const Json* e = ev.find("event");
+                        if (!e || !e->is_string()) continue;
+                        const std::string& et = e->as_string();
+                        if (et == "delta" || et == "text") {
+                            if (const Json* t = ev.find("text"); t && t->is_string()) {
+                                cmd_parser.feed(t->as_string());
+                            } else if (const Json* d = ev.find("delta"); d && d->is_string()) {
+                                cmd_parser.feed(d->as_string());
+                            }
+                        } else if (et == "result") {
+                            const Json& res = ev.at("result");
+                            if (const Json* st = res.find("status");
+                                st && st->is_string() && st->as_string() == "SUCCESS") {
+                                if (const Json* so = res.find("structured_output")) {
+                                    cmd_parser.feed(so->dump());
+                                }
+                            }
+                        }
+                    } catch (...) {}
+                }
+            };
+        } else if (name != "codex") {
+            on_chunk = [&](std::string_view chunk) { cmd_parser.feed(chunk); };
+        }
+    }
+
+    std::string out = run_subprocess(args, root, 150, payload, env, cancel, on_chunk);
 
     if (name == "agy") {
         std::istringstream iss(out);
@@ -783,11 +949,14 @@ std::string generate_from_cli(const std::string& name,
 
 }  // namespace
 
-std::vector<Stroke> compose_agent(const std::string& name,
-                                  const std::string& request,
-                                  const std::optional<std::string>& context,
-                                  const std::string& model,
-                                  std::atomic<bool>& cancel) {
+std::vector<Stroke> compose_agent_impl(
+    const std::string& name,
+    const std::string& request,
+    const std::optional<std::string>& context,
+    const std::string& model,
+    std::atomic<bool>& cancel,
+    const std::function<void(std::vector<Stroke>)>& on_stream_strokes,
+    bool* streamed_any) {
     size_t rlen = utf8_len(trim_str(request));
     if (rlen == 0 || rlen > 1200) {
         throw SketchError("Describe your drawing in 1\xe2\x80\x93" "1200 characters.");
@@ -822,8 +991,37 @@ std::vector<Stroke> compose_agent(const std::string& name,
 
     for (int attempt = 0; attempt < 2; ++attempt) {
         std::string reason;
+        size_t streamed_cmds = 0;
+        size_t streamed_strokes = 0;
+        size_t streamed_pts = 0;
+        std::function<void(std::string)> on_cmd;
+        if (on_stream_strokes && name != "codex") {
+            on_cmd = [&](std::string cmd) {
+                if (streamed_cmds >= 200 || streamed_strokes >= 1200 || streamed_pts >= 300000) return;
+                try {
+                    auto compiled = compile_lines({cmd});
+                    size_t pts = 0;
+                    for (const auto& s : compiled) pts += s.p.size();
+                    if (streamed_strokes + compiled.size() >= 1200 ||
+                        streamed_pts + pts >= 300000) {
+                        return;
+                    }
+                    ++streamed_cmds;
+                    streamed_strokes += compiled.size();
+                    streamed_pts += pts;
+                    if (streamed_any) *streamed_any = true;
+                    on_stream_strokes(std::move(compiled));
+                } catch (...) {
+                    // Skip invalid streamed command; final batch check handles retry if 0 valid.
+                }
+            };
+        }
         try {
-            std::string raw = generate_from_cli(name, tmp.path, prompt, context.has_value(), model, cancel);
+            std::string raw =
+                generate_from_cli(name, tmp.path, prompt, context.has_value(), model, cancel, on_cmd);
+            if (streamed_strokes > 0) {
+                return {};
+            }
             if (raw.size() >= 160000) throw SketchError("Unexpected drawing size");
             raw = trim_str(raw);
             if (raw.starts_with("```json") && raw.ends_with("```") && raw.size() >= 10) {
@@ -843,14 +1041,17 @@ std::vector<Stroke> compose_agent(const std::string& name,
             }
             return compile_lines(lines);
         } catch (const BackendError&) {
+            if (streamed_strokes > 0) return {};
             throw;
         } catch (const SubprocessTimeout&) {
             throw;
         } catch (const SubprocessCancelled&) {
             throw;
         } catch (const SketchError& e) {
+            if (streamed_strokes > 0) return {};
             reason = e.what();
         } catch (...) {
+            if (streamed_strokes > 0) return {};
             reason = "Invalid structure";
         }
         if (attempt > 0) {
@@ -859,6 +1060,14 @@ std::vector<Stroke> compose_agent(const std::string& name,
         prompt += "\nA prior response failed validation. Keep points within the board. Reason: " + reason;
     }
     throw SketchError("Invalid drawing returned. Try a simpler request.");
+}
+
+std::vector<Stroke> compose_agent(const std::string& name,
+                                  const std::string& request,
+                                  const std::optional<std::string>& context,
+                                  const std::string& model,
+                                  std::atomic<bool>& cancel) {
+    return compose_agent_impl(name, request, context, model, cancel, {}, nullptr);
 }
 
 std::string transcribe_whisper(const std::string& audio_b64,
@@ -965,6 +1174,7 @@ void Assistant::finish_job_cleanup() {
         server_.cancel_timer(anim_timer_id_);
         anim_timer_id_ = 0;
     }
+    stream_.reset();
     board_.peers.erase(kAssistantPeerId);
     board_.cancel(kAssistantPeerId);
     job_active_ = false;
@@ -1038,6 +1248,115 @@ void Assistant::request_models(uint64_t peer_id, const Json& d) {
             report(peer_id, "models", std::move(msg));
         });
     }).detach();
+}
+
+void Assistant::enqueue_streamed_strokes(uint64_t job_gen,
+                                         uint64_t peer_id,
+                                         std::vector<Stroke> strokes) {
+    if (!job_active_ || active_job_gen_ != job_gen || !stream_ || strokes.empty()) return;
+    auto& st = *stream_;
+    if (st.failed) return;
+
+    if (!st.started) {
+        if (!board_.peers.count(peer_id) || board_.serial != st.expected_rev || !board_.active.empty()) {
+            st.failed = true;
+            st.fail_msg = "Board changed during generation. Nothing added.";
+            if (job_cancel_) job_cancel_->store(true);
+            finish_job_cleanup();
+            Json extra = Json::object();
+            extra.set("message", "Board changed during generation. Nothing added.");
+            report(peer_id, "failure", std::move(extra));
+            return;
+        }
+        board_.assistant_offline = false;
+        PeerInfo ap;
+        ap.role = "draw";
+        ap.is_agent = true;
+        board_.peers[kAssistantPeerId] = std::move(ap);
+        if (board_.has_visible_ink() && st.mode == "replace") {
+            Json clr = Json::object();
+            clr.set("op", "clear");
+            clr.set("rev", static_cast<int64_t>(board_.serial));
+            board_.command(kAssistantPeerId, clr);
+            st.expected_rev = board_.serial;
+        }
+        st.started = true;
+        st.cursor_time = std::chrono::steady_clock::now();
+    }
+
+    size_t added_pts = 0;
+    for (const auto& s : strokes) added_pts += s.p.size();
+    if (board_.total_points + st.total_points + added_pts >= 2000000 ||
+        board_.ids.size() + st.total_strokes + strokes.size() >= 14999) {
+        return;
+    }
+
+    st.total_strokes += strokes.size();
+    st.total_points += added_pts;
+
+    // Schedule each newly arrived batch smoothly (0.25s-0.6s per stroke scaled by target_seconds).
+    double batch_dur = std::clamp(static_cast<double>(strokes.size()) * (st.target_seconds / 25.0),
+                                  0.18, 1.5);
+    auto evs = schedule_events(strokes, batch_dur, 60);
+
+    auto now = std::chrono::steady_clock::now();
+    auto base_time = std::max(now, st.cursor_time);
+    double max_stamp = 0.0;
+    for (auto& ev : evs) {
+        if (ev.stamp > max_stamp) max_stamp = ev.stamp;
+        ev.stamp = std::chrono::duration<double>(base_time.time_since_epoch()).count() + ev.stamp;
+        st.queue.push_back(std::move(ev));
+    }
+    st.cursor_time = base_time + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                                     std::chrono::duration<double>(max_stamp + 0.02));
+
+    Json extra = Json::object();
+    extra.set("count", static_cast<int64_t>(st.total_strokes));
+    report(peer_id, "drawing", std::move(extra));
+
+    if (anim_timer_id_ == 0) {
+        pump_stream_animation(job_gen, peer_id);
+    }
+}
+
+void Assistant::pump_stream_animation(uint64_t job_gen, uint64_t peer_id) {
+    if (!job_active_ || active_job_gen_ != job_gen || !stream_) return;
+    auto& st = *stream_;
+    auto now_s = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+
+    while (!st.queue.empty()) {
+        if (st.queue.front().stamp > now_s) {
+            auto delay_ms = static_cast<int64_t>((st.queue.front().stamp - now_s) * 1000.0);
+            if (delay_ms < 1) delay_ms = 1;
+            anim_timer_id_ = server_.add_timer(
+                std::chrono::milliseconds(delay_ms), [this, job_gen, peer_id]() {
+                    anim_timer_id_ = 0;
+                    pump_stream_animation(job_gen, peer_id);
+                });
+            return;
+        }
+        auto ev = std::move(st.queue.front());
+        st.queue.pop_front();
+        try {
+            board_.command(kAssistantPeerId, ev.msg);
+            st.expected_rev = board_.serial;
+        } catch (const std::exception& e) {
+            finish_job_cleanup();
+            Json extra = Json::object();
+            extra.set("message", std::string(e.what()));
+            report(peer_id, "failure", std::move(extra));
+            return;
+        }
+        now_s = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
+
+    if (st.producer_done) {
+        size_t count = st.total_strokes;
+        finish_job_cleanup();
+        Json extra = Json::object();
+        extra.set("count", static_cast<int64_t>(count));
+        report(peer_id, "done", std::move(extra));
+    }
 }
 
 void Assistant::run_animation(uint64_t job_gen,
@@ -1300,12 +1619,18 @@ void Assistant::handle(uint64_t peer_id, const Json& d) {
                     throw SketchError("Malformed drawing");
                 }
 
-                server_.post([this, peer_id, job_gen]() {
+                server_.post([this, peer_id, job_gen, revision, mode, seconds]() {
                     if (!job_active_ || active_job_gen_ != job_gen) return;
+                    StreamState st;
+                    st.expected_rev = revision;
+                    st.mode = mode;
+                    st.target_seconds = static_cast<double>(seconds);
+                    stream_ = std::move(st);
                     report(peer_id, "thinking");
                 });
 
                 std::vector<Stroke> rows;
+                bool streamed_any = false;
                 if (offline) {
                     try {
                         rows = compile_lines(interpret_commands(text, assets_dir_));
@@ -1313,7 +1638,24 @@ void Assistant::handle(uint64_t peer_id, const Json& d) {
                         throw SketchError(e.what());
                     }
                 } else {
-                    rows = compose_agent(name, text, thumbnail, model, *cancel);
+                    auto on_stream = [this, peer_id, job_gen](std::vector<Stroke> batch) {
+                        server_.post([this, peer_id, job_gen, batch = std::move(batch)]() mutable {
+                            enqueue_streamed_strokes(job_gen, peer_id, std::move(batch));
+                        });
+                    };
+                    rows = compose_agent_impl(name, text, thumbnail, model, *cancel, on_stream,
+                                              &streamed_any);
+                }
+
+                if (streamed_any) {
+                    server_.post([this, peer_id, job_gen]() {
+                        if (!job_active_ || active_job_gen_ != job_gen || !stream_) return;
+                        stream_->producer_done = true;
+                        if (anim_timer_id_ == 0) {
+                            pump_stream_animation(job_gen, peer_id);
+                        }
+                    });
+                    return;
                 }
 
                 server_.post([this, peer_id, job_gen, offline, mode, revision, seconds,

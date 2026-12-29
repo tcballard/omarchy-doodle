@@ -6,7 +6,10 @@
 #include "sketch.hpp"
 
 #include <atomic>
+#include <chrono>
+#include <deque>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -68,6 +71,22 @@ private:
     std::shared_ptr<std::atomic<bool>> job_cancel_;
     uint64_t anim_timer_id_ = 0;
 
+    // Live incremental streaming state (main thread only)
+    struct StreamState {
+        bool started = false;
+        bool producer_done = false;
+        bool failed = false;
+        std::string fail_msg;
+        uint64_t expected_rev = 0;
+        std::string mode;
+        double target_seconds = 10.0;
+        size_t total_strokes = 0;
+        size_t total_points = 0;
+        std::deque<TimedEvent> queue;
+        std::chrono::steady_clock::time_point cursor_time;
+    };
+    std::optional<StreamState> stream_;
+
     std::unordered_map<uint64_t, std::shared_ptr<std::atomic<bool>>> discovery_cancels_;
 
     void report(uint64_t peer_id, const std::string& state, Json extra = Json::object());
@@ -79,6 +98,8 @@ private:
                        size_t idx,
                        std::chrono::steady_clock::time_point start_time,
                        size_t stroke_count);
+    void enqueue_streamed_strokes(uint64_t job_gen, uint64_t peer_id, std::vector<Stroke> strokes);
+    void pump_stream_animation(uint64_t job_gen, uint64_t peer_id);
 };
 
 }  // namespace doodle
