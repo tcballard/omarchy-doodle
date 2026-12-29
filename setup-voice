@@ -1,52 +1,56 @@
-#!/usr/bin/env python3
-"""Stage the pinned, unmodified TinyASR web engine and English model for offline use."""
+#!/bin/sh
+# Stage the pinned, unmodified TinyASR web engine and English model for offline use.
+set -eu
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+FOLDER="$ROOT/voice"
+REV="39021c5372df3d311c9968583c60331e03ab097b"
 
-import hashlib
-from pathlib import Path
-import sys
-from tempfile import TemporaryDirectory
-from urllib.request import urlopen
+CHECK_ONLY=0
+if [ "$#" -eq 1 ] && [ "$1" = "--check" ]; then
+    CHECK_ONLY=1
+elif [ "$#" -ne 0 ]; then
+    echo "Usage: ./setup-voice [--check]" >&2
+    exit 1
+fi
 
-REV = "39021c5372df3d311c9968583c60331e03ab097b"
-FILES = {
-    "web/tinyasr.wasm": "feaf674f85b66ff80243397f3c10f103d5eef92ffae277490601ea45af2eb0e7",
-    "models/silero_vad.onnx.gz": "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13",
-    "models/en-ru-uk.tzf.gz": "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53",
+check_sha() {
+    file="$1"
+    expected="$2"
+    [ -f "$file" ] || return 1
+    actual=$(sha256sum "$file" | awk '{print $1}')
+    [ "$actual" = "$expected" ]
 }
-folder = Path(__file__).resolve().parent / "voice"
 
+fetch_file() {
+    rel="$1"
+    expected="$2"
+    name=$(basename "$rel")
+    dest="$FOLDER/$name"
+    if check_sha "$dest" "$expected"; then
+        return 0
+    fi
+    if [ "$CHECK_ONLY" -eq 1 ]; then
+        echo "Missing or invalid voice file: $name" >&2
+        exit 1
+    fi
+    mkdir -p "$FOLDER"
+    echo "Fetching $rel"
+    tmp=$(mktemp "$FOLDER/.tmp.XXXXXX")
+    trap 'rm -f "$tmp"' EXIT INT TERM
+    curl -fsSL --max-time 90 --max-filesize 40000000 \
+        "https://raw.githubusercontent.com/dkaraush/tinyasr/$REV/$rel" \
+        -o "$tmp"
+    if ! check_sha "$tmp" "$expected"; then
+        rm -f "$tmp"
+        echo "Unexpected checksum for $name" >&2
+        exit 1
+    fi
+    mv "$tmp" "$dest"
+    trap - EXIT INT TERM
+}
 
-def valid(file, sha):
-    if not file.is_file():
-        return False
-    with file.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest() == sha
+fetch_file "web/tinyasr.wasm" "feaf674f85b66ff80243397f3c10f103d5eef92ffae277490601ea5af2eb0e7"
+fetch_file "models/silero_vad.onnx.gz" "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13"
+fetch_file "models/en-ru-uk.tzf.gz" "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53"
 
-
-if sys.argv[1:] not in ([], ["--check"]):
-    sys.exit("Usage: ./setup-voice [--check]")
-for path, digest in FILES.items():
-    dest = folder / Path(path).name
-    if valid(dest, digest):
-        continue
-    if sys.argv[1:]:
-        sys.exit("Missing or invalid voice file: " + dest.name)
-    folder.mkdir(exist_ok=True)
-    print("Fetching " + path)
-    with TemporaryDirectory(dir=folder) as tmp:
-        pending = Path(tmp) / dest.name
-        with (
-            urlopen(
-                f"https://raw.githubusercontent.com/dkaraush/tinyasr/{REV}/{path}",
-                timeout=90,
-            ) as src,
-            pending.open("wb") as out,
-        ):
-            while buf := src.read(262144):
-                if out.tell() + len(buf) > 40_000_000:
-                    sys.exit("Unexpected download size")
-                out.write(buf)
-        if not valid(pending, digest):
-            sys.exit("Unexpected checksum for " + dest.name)
-        pending.replace(dest)
-print("TinyASR English voice files verified.")
+echo "TinyASR English voice files verified."

@@ -1,41 +1,79 @@
 #!/bin/sh
-# Install a local-only desktop launch entry pointing at this checkout.
+# Install a local-only desktop launch entry pointing at this checkout (no Python required).
 set -eu
-cd "$(dirname "$0")"
-command -v chromium >/dev/null || { echo 'Install Chromium first.' >&2; exit 1; }
-python3 - "$@" <<'PY'
-import argparse, os, runpy, sys
-from pathlib import Path
-from shlex import quote
-if sys.version_info<(3,11):
-    raise SystemExit('Python 3.11 or newer required.')
-parser=argparse.ArgumentParser(description="Install Doodle for the current user.")
-parser.add_argument("--desktop",action="store_true",help=argparse.SUPPRESS)
-parser.add_argument("--agent",action="store_true",help="Include the optional host agent picker")
-args=parser.parse_args()
-root=Path.cwd().resolve()
-home=Path.home()
-data=Path(os.environ.get('XDG_DATA_HOME') or home/'.local/share')
-launcher=home/'.local/bin/omarchy-whiteboard'
-name='io.github.tcballard.omarchy_whiteboard'
-icon=data/'icons/hicolor/scalable/apps'/(name+'.svg')
-entry=data/'applications'/(name+'.desktop')
-for target in (launcher, icon, entry):
-    target.parent.mkdir(exist_ok=True,parents=True)
-    if target.is_symlink(): raise SystemExit('Refusing to overwrite symlink '+str(target))
-if launcher.exists() and '# Whiteboard launcher' not in launcher.read_text():
-    raise SystemExit('Existing launcher at '+str(launcher))
-command=quote(str(root/'whiteboard'))+' --app --windowed --port 8772'
-if args.agent:
-    command+=' --agent'
-launcher.write_text('#!/bin/sh\n# Whiteboard launcher\nexec '+command+' "$@"\n')
-launcher.chmod(0o755)
-svg=(root/'packaging'/icon.name).read_text()
-palette=runpy.run_path(str(root/'whiteboard'))['device_theme']()
-if palette:
-    svg=svg.replace('#8763d1','#'+palette[12:18])
-icon.write_text(svg)
-cmd=str(launcher).replace('%','%%').replace('\\','\\\\\\\\').replace('"','\\\\"').replace('$','\\\\$').replace(chr(96),'\\\\'+chr(96))
-entry.write_text((root/'packaging'/entry.name).read_text().replace('Exec=omarchy-whiteboard','Exec="'+cmd+'"'))
-print('Installed Doodle for this user. Keep the checkout at',root)
-PY
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+cd "$ROOT"
+
+USE_WEB=0
+AGENT=0
+for arg in "$@"; do
+    case "$arg" in
+        --desktop) ;;
+        --agent) AGENT=1 ;;
+        --web) USE_WEB=1 ;;
+        -h|--help)
+            echo "Usage: ./install-local [--agent] [--web]"
+            echo "  Defaults to the native Qt Quick UI (no Chromium) when built; pass --web for Chromium."
+            exit 0
+            ;;
+        *)
+            echo "Unknown argument: $arg" >&2
+            exit 2
+            ;;
+    esac
+done
+
+if [ ! -x "$ROOT/build/doodle-host" ]; then
+    make build
+fi
+
+if [ "$USE_WEB" -eq 0 ] && [ -x "$ROOT/build/doodle-ui" ]; then
+    LAUNCH_CMD="export DOODLE_ROOT='$ROOT'; exec '$ROOT/build/doodle-ui' --windowed --port 8772"
+else
+    command -v chromium >/dev/null 2>&1 || { echo 'Install Chromium first (or build native doodle-ui with Qt6).' >&2; exit 1; }
+    LAUNCH_CMD="exec '$ROOT/whiteboard' --app --windowed --port 8772"
+fi
+
+DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
+LAUNCHER="$HOME/.local/bin/omarchy-whiteboard"
+NAME="io.github.tcballard.omarchy_whiteboard"
+ICON="$DATA/icons/hicolor/scalable/apps/$NAME.svg"
+ENTRY="$DATA/applications/$NAME.desktop"
+
+for target in "$LAUNCHER" "$ICON" "$ENTRY"; do
+    mkdir -p "$(dirname "$target")"
+    if [ -L "$target" ]; then
+        echo "Refusing to overwrite symlink $target" >&2
+        exit 1
+    fi
+done
+
+if [ -f "$LAUNCHER" ] && ! grep -q '# Whiteboard launcher' "$LAUNCHER"; then
+    echo "Existing launcher at $LAUNCHER" >&2
+    exit 1
+fi
+
+EXTRA=""
+if [ "$AGENT" -eq 1 ]; then
+    EXTRA=" --agent"
+fi
+
+cat > "$LAUNCHER" <<EOF
+#!/bin/sh
+# Whiteboard launcher
+$LAUNCH_CMD$EXTRA "\$@"
+EOF
+chmod 755 "$LAUNCHER"
+
+PALETTE=$("$ROOT/build/doodle-host" --device-theme 2>/dev/null || true)
+if [ "${#PALETTE}" -eq 30 ]; then
+    ACCENT=$(printf '%s' "$PALETTE" | cut -c13-18)
+    sed "s/#8763d1/#$ACCENT/g" "$ROOT/packaging/$NAME.svg" > "$ICON"
+else
+    cp "$ROOT/packaging/$NAME.svg" "$ICON"
+fi
+
+ESC_LAUNCHER=$(printf '%s' "$LAUNCHER" | sed 's/%/%%/g; s/\\/\\\\/g; s/"/\\"/g; s/\$/\\$/g; s/`/\\`/g')
+sed "s|Exec=omarchy-whiteboard|Exec=\"$ESC_LAUNCHER\"|g" "$ROOT/packaging/$NAME.desktop" > "$ENTRY"
+
+echo "Installed Doodle for this user. Keep the checkout at $ROOT"

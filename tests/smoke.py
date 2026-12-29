@@ -11,7 +11,7 @@ os.chdir(ROOT)
 @contextmanager
 def server(tmp, stage=False, extras=()):
     proc = subprocess.Popen(
-        ["python3", "-S", "whiteboard", "--data", str(tmp)]
+        [str(ROOT / "whiteboard"), "--data", str(tmp)]
         + (["--stage"] if stage else [])
         + list(extras),
         stdout=subprocess.PIPE,
