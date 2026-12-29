@@ -309,16 +309,18 @@ ApplicationWindow {
                 id: presentBtn
                 Layout.preferredWidth: 46
                 Layout.preferredHeight: 46
+                padding: 0
                 background: Rectangle {
                     radius: 10
                     color: presentBtn.pressed ? win.lineColor : (presentBtn.hovered ? win.hoverColor : "transparent")
                 }
-                contentItem: Image {
-                    anchors.centerIn: parent
-                    source: win.svgIcon("M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5", theme.accent, 1.8)
-                    sourceSize.width: 22
-                    sourceSize.height: 22
-                    fillMode: Image.Pad
+                contentItem: Item {
+                    Image {
+                        anchors.centerIn: parent
+                        width: 22; height: 22
+                        source: win.svgIcon("M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5", theme.accent, 1.8)
+                        sourceSize.width: 22; sourceSize.height: 22
+                    }
                 }
                 onClicked: backend.togglePresent()
             }
@@ -328,16 +330,18 @@ ApplicationWindow {
                 id: moreBtn
                 Layout.preferredWidth: 46
                 Layout.preferredHeight: 46
+                padding: 0
                 background: Rectangle {
                     radius: 10
                     color: moreBtn.pressed ? win.lineColor : (moreBtn.hovered ? win.hoverColor : "transparent")
                 }
-                contentItem: Image {
-                    anchors.centerIn: parent
-                    source: win.svgIcon("M5 12h.1m6.9 0h.1m6.9 0h.1", theme.accent, 3.5)
-                    sourceSize.width: 22
-                    sourceSize.height: 22
-                    fillMode: Image.Pad
+                contentItem: Item {
+                    Image {
+                        anchors.centerIn: parent
+                        width: 22; height: 22
+                        source: win.svgIcon("M5 12h.1m6.9 0h.1m6.9 0h.1", theme.accent, 3.5)
+                        sourceSize.width: 22; sourceSize.height: 22
+                    }
                 }
                 onClicked: moreMenu.open()
                 Menu {
@@ -456,12 +460,16 @@ ApplicationWindow {
                     enabled: backend.canUndo
                     Layout.preferredWidth: 46
                     Layout.preferredHeight: 46
+                    padding: 0
                     opacity: enabled ? 1.0 : 0.35
                     background: Rectangle { radius: 10; color: undoBtn.hovered && undoBtn.enabled ? win.hoverColor : "transparent" }
-                    contentItem: Image {
-                        anchors.centerIn: parent
-                        source: win.svgIcon("M9 5 3 11l6 6M4 11h11a5 5 0 0 1 0 10h-3", theme.accent, 1.8)
-                        sourceSize.width: 22; sourceSize.height: 22; fillMode: Image.Pad
+                    contentItem: Item {
+                        Image {
+                            anchors.centerIn: parent
+                            width: 22; height: 22
+                            source: win.svgIcon("M9 5 3 11l6 6M4 11h11a5 5 0 0 1 0 10h-3", theme.accent, 1.8)
+                            sourceSize.width: 22; sourceSize.height: 22
+                        }
                     }
                     onClicked: backend.undo()
                 }
@@ -471,12 +479,16 @@ ApplicationWindow {
                     enabled: backend.canRedo
                     Layout.preferredWidth: 46
                     Layout.preferredHeight: 46
+                    padding: 0
                     opacity: enabled ? 1.0 : 0.35
                     background: Rectangle { radius: 10; color: redoBtn.hovered && redoBtn.enabled ? win.hoverColor : "transparent" }
-                    contentItem: Image {
-                        anchors.centerIn: parent
-                        source: win.svgIcon("M15 5l6 6-6 6m5-6H9a5 5 0 0 0 0 10h3", theme.accent, 1.8)
-                        sourceSize.width: 22; sourceSize.height: 22; fillMode: Image.Pad
+                    contentItem: Item {
+                        Image {
+                            anchors.centerIn: parent
+                            width: 22; height: 22
+                            source: win.svgIcon("M15 5l6 6-6 6m5-6H9a5 5 0 0 0 0 10h3", theme.accent, 1.8)
+                            sourceSize.width: 22; sourceSize.height: 22
+                        }
                     }
                     onClicked: backend.redo()
                 }
@@ -700,11 +712,15 @@ ApplicationWindow {
                     id: fitBtn
                     Layout.preferredWidth: 46
                     Layout.preferredHeight: 46
+                    padding: 0
                     background: Rectangle { radius: 10; color: fitBtn.hovered ? win.hoverColor : "transparent" }
-                    contentItem: Image {
-                        anchors.centerIn: parent
-                        source: win.svgIcon("M3 8V4h4m10 0h4v4m0 8v4h-4M7 20H3v-4m5-7h8v6H8z", theme.accent, 1.8)
-                        sourceSize.width: 22; sourceSize.height: 22; fillMode: Image.Pad
+                    contentItem: Item {
+                        Image {
+                            anchors.centerIn: parent
+                            width: 22; height: 22
+                            source: win.svgIcon("M3 8V4h4m10 0h4v4m0 8v4h-4M7 20H3v-4m5-7h8v6H8z", theme.accent, 1.8)
+                            sourceSize.width: 22; sourceSize.height: 22
+                        }
                     }
                     onClicked: backend.setZoom(1.0)
                 }
