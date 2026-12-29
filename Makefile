@@ -8,7 +8,7 @@ build:
 	./whiteboard --help >/dev/null
 	./draw --help >/dev/null
 	@test -s web/app.js && test -s web/ink.js && test -s web/app.css && test -s web/index.html
-	@echo "Doodle 0.3.0 (C++20) ready"
+	@echo "Doodle 0.2.0 (C++20) ready"
 
 build-arm64:
 	cmake -S . -B build-arm64 $(CMAKE_GEN) -DCMAKE_BUILD_TYPE=Release \

@@ -1,4 +1,4 @@
-# Doodle C++20 Backend (`v0.3.0`)
+# Doodle C++20 Backend & Native Qt Quick UI (`v0.2.0`)
 
 This document summarises the native C++20 rewrite of the Doodle backend, benchmark results against the v0.1.0 Python implementation, architectural decisions for 2 GB ARM64 hardware (iPad mini 4 / Orchard Linux) and x86_64 Omarchy desktops, and the hardware verification handoff.
 
@@ -6,7 +6,7 @@ This document summarises the native C++20 rewrite of the Doodle backend, benchma
 
 All backend responsibilities have been reimplemented in zero-dependency modern C++20 built with CMake:
 
-| Subsystem | Python v0.1.0 | C++20 v0.3.0 |
+| Subsystem | Python v0.1.0 | C++20 v0.2.0 |
 | --- | --- | --- |
 | HTTP & WebSocket server | `whiteboard` + `vendor/websockets` | `cpp/src/http_ws.{hpp,cpp}` (`epoll`, `eventfd`, `signalfd`, RFC 6455) |
 | Board state, undo/redo, atomic persistence | `whiteboard` (`Board`) | `cpp/src/board.{hpp,cpp}` (`int16_t` point storage, streaming `BoardDoc::parse_direct`, debounced atomic `.tmp` + `fsync` + `rename`) |
@@ -37,7 +37,7 @@ Use `-DDOODLE_STATIC_LIBSTDCPP=ON` if deploying to an older glibc/libstdc++ root
 
 Measured on the same x86_64 Omarchy desktop with `bench/benchmark.py` running identical workloads against `python3 -S reference/python/whiteboard` (`bench/results-python.json`) and `./build/doodle-host` (`bench/results-cpp.json`).
 
-| Metric | Python v0.1.0 | C++20 v0.3.0 | Change |
+| Metric | Python v0.1.0 | C++20 v0.2.0 | Change |
 | --- | ---: | ---: | --- |
 | Cold startup median (5 runs) | 84.26 ms | 1.43 ms | **58.9× faster** |
 | First HTTP `GET /` median | 1.00 ms | 0.38 ms | **2.6× faster** |

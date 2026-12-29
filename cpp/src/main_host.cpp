@@ -58,7 +58,7 @@ void print_help() {
         << "                   [--windowed] [--voice-dir VOICE_DIR] [--stage]\n"
         << "                   [--stage-from BOARD_JSON] [--agent]\n"
         << "                   [--whisper-model WHISPER_MODEL]\n\n"
-        << "Doodle 0.3.0 (native C++20). Desktop drawing on this computer.\n";
+        << "Doodle 0.2.0 (native C++20). Desktop drawing on this computer.\n";
 }
 
 pid_t spawn_detached_or_child(const std::vector<std::string>& args) {

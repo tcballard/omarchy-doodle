@@ -35,13 +35,16 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "22"
-      - run: sudo apt-get update && sudo apt-get install -y qt6-base-dev pkg-config g++
+      - run: sudo apt-get update && sudo apt-get install -y qt6-base-dev qt6-declarative-dev qt6-svg-dev cmake ninja-build pkg-config g++
+      - run: make build
       - run: rustup toolchain install 1.85.0 --profile minimal --component rustfmt,clippy
       - run: cargo fmt --check
       - run: cargo test --locked --no-default-features
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo build --locked --release
       - name: Offscreen Qt startup smoke test
-        run: timeout 15s target/release/$(node -p "require('./.template/project.json').slug") --smoke-test
+        run: |
+          timeout 15s target/release/$(node -p "require('./.template/project.json').slug") --smoke-test
+          timeout 15s build/doodle-ui --smoke-test --stage --port 18990
         env:
           QT_QPA_PLATFORM: offscreen
