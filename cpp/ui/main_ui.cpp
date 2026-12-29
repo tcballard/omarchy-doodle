@@ -103,15 +103,40 @@ int main(int argc, char** argv) {
     // Optional offscreen screenshot capture for automated visual verification
     if (const char* shot = std::getenv("OMARCHY_LOOK_SCREENSHOT"); shot && *shot && win) {
         std::string shot_path(shot);
-        if (const char* demo_cmd = std::getenv("DOODLE_DEMO_DRAW"); demo_cmd && *demo_cmd) {
-            bridge.submitAsk("offline", false, "", QString::fromUtf8(demo_cmd), 1, "new");
+        if (std::getenv("DOODLE_TEST_DRAW_BUTTON")) {
+            QTimer::singleShot(150, win, [win, &bridge, shot_path, &app]() {
+                QMetaObject::invokeMethod(win, "openAskDialog");
+                QObject* field = win->findChild<QObject*>("promptField");
+                QObject* btn = win->findChild<QObject*>("submitBtn");
+                if (field && btn) {
+                    field->setProperty("text", "Draw the Omarchy logo in blue");
+                    QMetaObject::invokeMethod(btn, "click");
+                }
+                QTimer::singleShot(1400, win, [win, &bridge, shot_path, &app]() {
+                    QImage img = win->grabWindow();
+                    img.save(QString::fromStdString(shot_path));
+                    if (bridge.strokeCount() < 10) {
+                        std::cerr << "FAIL: Draw button did not produce strokes (count="
+                                  << bridge.strokeCount() << ")\n";
+                        app.exit(1);
+                    } else {
+                        std::cout << "PASS: Draw button triggered real drawing ("
+                                  << bridge.strokeCount() << " strokes)\n";
+                        app.quit();
+                    }
+                });
+            });
+        } else {
+            if (const char* demo_cmd = std::getenv("DOODLE_DEMO_DRAW"); demo_cmd && *demo_cmd) {
+                bridge.submitAsk("offline", false, "", QString::fromUtf8(demo_cmd), 1, "new");
+            }
+            int delay_ms = std::getenv("DOODLE_DEMO_DRAW") ? 1400 : 250;
+            QTimer::singleShot(delay_ms, win, [win, shot_path, &app]() {
+                QImage img = win->grabWindow();
+                img.save(QString::fromStdString(shot_path));
+                app.quit();
+            });
         }
-        int delay_ms = std::getenv("DOODLE_DEMO_DRAW") ? 1400 : 250;
-        QTimer::singleShot(delay_ms, win, [win, shot_path, &app]() {
-            QImage img = win->grabWindow();
-            img.save(QString::fromStdString(shot_path));
-            app.quit();
-        });
     } else if (smoke_test) {
         QTimer::singleShot(150, &app, &QGuiApplication::quit);
     }

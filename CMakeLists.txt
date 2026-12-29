@@ -61,7 +61,7 @@ endif()
 install(TARGETS doodle-host doodle-draw RUNTIME DESTINATION bin)
 
 if(DOODLE_BUILD_QT_UI)
-    find_package(Qt6 QUIET COMPONENTS Core Gui Qml Quick QuickControls2)
+    find_package(Qt6 QUIET COMPONENTS Core Gui Qml Quick QuickControls2 Svg)
     if(Qt6_FOUND)
         set(CMAKE_AUTOMOC ON)
         set(CMAKE_AUTORCC ON)
@@ -79,6 +79,7 @@ if(DOODLE_BUILD_QT_UI)
             Qt6::Qml
             Qt6::Quick
             Qt6::QuickControls2
+            Qt6::Svg
         )
         install(TARGETS doodle-ui RUNTIME DESTINATION bin)
     else()
